@@ -14,6 +14,7 @@ turns it into that version's section.
   shovel to make a dirt path, and on stone it lays gravel or cobble it is carrying.
   `/crew:flatten`, `/crew:fill`, `/crew:clearsite`, `/crew:trench`, `/crew:moat`,
   `/crew:terrace`, `/crew:path`.
+- **Hauler delivers supplies.** On the morning, midday and evening rounds, a Hauler tops up workers who are low: under 16 torches, under 2 food, or no spare tool. It puts up to 64 torches, 8 food and one spare tool straight into that worker's inventory at the job. Supplies come from the depot, then other settlement storage, and new tools from the chest under the forge. If someone is out of tools or torches, it goes after it finishes the chest it is loading. Worn tools go back to the Smith. With a Hauler in the settlement, a worker waits for that delivery instead of walking to the forge; with no Hauler, it still walks. Nothing it may take: it waits and says so, and the Hauler says once when the depot has none. Menu: Deliver supplies now. Command: `/crew:supply`.
 - **The Smith.** An anvil in a barrel, with a carved pumpkin on top, builds a Smith. Craft a forge
   (iron around a furnace, coal along the bottom). Put fuel in a chest on top and a chest underneath
   for what it makes. It smelts raw iron, gold, and copper ore from your depot and settlement chests

@@ -83,6 +83,7 @@ export async function openMenu(p, e) {
   }
   if (hauler) {
     b.push(["Do a round now", () => say(p, dispatch(by, { worker: m.name, job: "haul_now", params: {} }))]);
+    b.push(["Deliver supplies now", () => say(p, dispatch(by, { worker: m.name, job: "supply", params: {} }))]);
     b.push(["Pickup points", () => pickupMenu(p, by, e)]);
     if (heldChests(p)) b.push([`Give it the chests in my hand (${heldChests(p)})`, () => giveHeldChests(p, e)]);
     if (!hasStake(p)) b.push(["Get a Survey Stake", () => tell(p, giveStake(p))]);

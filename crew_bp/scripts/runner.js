@@ -13,7 +13,7 @@ import { isProtected, noteChestUse, saveSeen } from "./settlement.js";
 import { DRAIN_PER_BLOCK, EXHAUSTED, REST, TIRED, TIRED_SLOWDOWN, bedPose, bedSafety, bedside, eatOne, energy, energyWord, getHome, isNight, isSupply, restock, setEnergy } from "./life.js";
 import { buildEntrance } from "./prospect.js";
 import { pullCappedTool, smithIdle, smithStatus, smithToolSpot, smithWaitLine, stepSmith } from "./smith.js";
-import { CARGO_END, HAUL_SLOTS, SLOT_WORDS, haulStatus, haulerIdle, haulerIdleStatus, isHaulJob, keepsItem, newDay, showLoad, stepHaul } from "./hauler.js";
+import { CARGO_END, HAUL_SLOTS, SLOT_WORDS, haulStatus, haulerIdle, haulerIdleStatus, haulerWaitLine, isHaulJob, keepsItem, newDay, settlementHasHauler, showLoad, stepHaul } from "./hauler.js";
 import { earthLabel, earthStatus, isEarthJob, stepEarth } from "./earthworks.js";
 
 /**
@@ -145,9 +145,9 @@ export function startJob(e, job) {
 const isDig = (/** @type {any} */ job) => job?.type === "quarry" || job?.type === "branch_mine" || job?.type === "prospect" || isEarthJob(job);
 const isPlot = (/** @type {any} */ job) => job?.type === "forest" || job?.type === "field";
 const isWork = (/** @type {any} */ job) => isDig(job) || isPlot(job) || job?.type === "smith";
-const digName = (/** @type {any} */ job) => (isEarthJob(job) ? earthLabel(job.type) : job.type === "quarry" ? "quarry" : job.type === "prospect" ? "mine" : job.type === "branch_mine" ? "branch mine" : job.type === "smith" ? "forge" : job.type === "round" ? (/** @type {Record<string, string>} */ (SLOT_WORDS)[job.slot] ?? "round") : job.type);
+const digName = (/** @type {any} */ job) => (isEarthJob(job) ? earthLabel(job.type) : job.type === "quarry" ? "quarry" : job.type === "prospect" ? "mine" : job.type === "branch_mine" ? "branch mine" : job.type === "smith" ? "forge" : job.type === "supply" ? "delivery" : job.type === "round" ? (/** @type {Record<string, string>} */ (SLOT_WORDS)[job.slot] ?? "round") : job.type);
 /** How far along a job is (0..1): dig or plot steps, or chests on a round. @param {any} job @param {any} st */
-const doneShare = (job, st) => (job.type === "round" ? (job.route?.length ? Math.min(1, (st.idx ?? 0) / job.route.length) : 0) : job.geom?.total ? (st.i ?? 0) / job.geom.total : 0);
+const doneShare = (job, st) => (job.type === "supply" ? ((st.stops ?? []).length ? Math.min(1, (st.di ?? 0) / st.stops.length) : 0) : job.type === "round" ? (job.route?.length ? Math.min(1, (st.idx ?? 0) / job.route.length) : 0) : job.geom?.total ? (st.i ?? 0) / job.geom.total : 0);
 
 /**
  * Stops whatever the worker is doing. An unfinished quarry or branch mine is kept as the paused
@@ -168,9 +168,9 @@ export function stopJob(e, why, done = false) {
   const keepDig = isDig(job) && stNow && !stNow.failed && stNow.i < job.geom.total;
   if (keepDig) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
   else if (isPlot(job) && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
-  if (job?.type === "round" && !done && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
+  if ((job?.type === "round" || job?.type === "supply") && !done && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
   if (job?.type === "smith" && !done && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
-  const keepOn = keepDig || (job?.type === "round" && !done) || (job?.type === "smith" && !done);
+  const keepOn = keepDig || ((job?.type === "round" || job?.type === "supply") && !done) || (job?.type === "smith" && !done);
   if (job && why) emit(e, "stopped", { reason: why }, keepOn ? `${why} Pick Continue in my menu to pick the ${digName(job)} up where I left off.` : why);
   if (job?.type === "rest") {
     // an order while it's lying in bed: get up beside the bed first
@@ -218,7 +218,7 @@ export function resumeJob(e) {
   setJSON(e, "crew:paused", undefined);
   const job = { ...saved.job, tickingArea: false };
   const st = { ...saved.st, cool: 0, move: undefined, walkAfter: false, needTool: undefined, wait: undefined, blinks: 0, pause: 0, lastPos: undefined };
-  st.phase = job.type === "smith" ? "to_forge" : isEarthJob(job) ? "work" : isPlot(job) ? "scan" : job.type === "round" ? "area" : job.type === "prospect" && !st.entranceDone ? "entrance" : st.i === 0 && !st.stand ? "travel_in" : "return";
+  st.phase = job.type === "smith" ? "to_forge" : isEarthJob(job) ? "work" : isPlot(job) ? "scan" : job.type === "round" || job.type === "supply" ? "area" : job.type === "prospect" && !st.entranceDone ? "entrance" : st.i === 0 && !st.stand ? "travel_in" : "return";
   if (isEarthJob(job)) e.setDynamicProperty("crew:earthKick", true);
   setJSON(e, "crew:job", job);
   setJSON(e, "crew:state", st);
@@ -226,6 +226,7 @@ export function resumeJob(e) {
   active.set(e.id, { e, job, st, saveIn: 20, areaIn: 0 });
   const pct = Math.floor(100 * doneShare(job, st));
   if (job.type === "round") emit(e, "job_resumed", { mode: "round", chest: st.idx ?? 0, chests: job.route?.length ?? 0 }, `picking the ${digName(job)} back up (${Math.min(job.route?.length ?? 0, (st.idx ?? 0) + 1)} of ${job.route?.length ?? 0} chests).`);
+  else if (job.type === "supply") emit(e, "job_resumed", { mode: "supply" }, "picking the delivery back up.");
   else if (job.type === "smith") emit(e, "job_resumed", { mode: "smith" }, `picking the forge back up.`);
   else if (isPlot(job)) emit(e, "job_resumed", { mode: job.type, step: st.i, total: job.geom?.total }, `picking the ${digName(job)} back up.`);
   else emit(e, "job_resumed", { mode: job.type, step: st.i, total: job.geom.total }, `picking the ${digName(job)} back up at ${pct}% (step ${st.i} of ${job.geom.total}).`);
@@ -304,7 +305,7 @@ export function startEngine() {
       }
       try {
         // a Hauler's round takes its own work area (and waits for one); tidying the depot needs none
-        if (rt.job.type !== "round" && rt.job.type !== "tidy") keepLoaded(rt);
+        if (rt.job.type !== "round" && rt.job.type !== "tidy" && rt.job.type !== "supply") keepLoaded(rt);
         if (rt.job.type === "come") stepCome(rt);
         else if (rt.job.type === "drop_off") stepDropOff(rt);
         else if (rt.job.type === "rest") stepRest(rt);
@@ -763,7 +764,7 @@ function stepDig(rt) {
       // none here: its home chest may have one (it checks every 5 seconds or so)
       const kinds = st.needTool === "pickaxe" ? ["pickaxe"] : toolKinds(rt);
       const smithAt = smithToolSpot(e, kinds, st.lostTier);
-      if (smithAt) {
+      if (smithAt && !settlementHasHauler(e)) {
         st.smithChest = smithAt;
         st.smithKinds = kinds;
         st.phase = "fetch_smith";
@@ -1385,6 +1386,8 @@ function mineCell(rt, c, inv, k, dry) {
   if (w === "broke") {
     st.lostTier = tool.info.tier;
     st.lostKind = tool.info.kind;
+    e.setDynamicProperty("crew:lostTier", tool.info.tier);
+    e.setDynamicProperty("crew:lostKind", tool.info.kind);
     const rest = kit(inv);
     const next = rest.filter((t) => t.info.kind === tool.info.kind);
     emit(e, "tool_broke", { tool: label, left: kitText(rest) },
@@ -1435,17 +1438,21 @@ function needTool(rt, what) {
   const kinds = what === "pickaxe" ? ["pickaxe"] : st.lostKind ? [st.lostKind] : toolKinds(rt);
   if (!st.triedSmith) {
     st.triedSmith = true;
-    const spot = smithToolSpot(rt.e, kinds, st.lostTier);
-    if (spot) {
-      st.smithChest = spot;
-      st.smithKinds = kinds;
-      st.phase = "fetch_smith";
-      return;
+    // a Hauler in the settlement brings the replacement; the worker waits at the deposit
+    if (settlementHasHauler(rt.e)) st.haulerBrings = true;
+    else {
+      const spot = smithToolSpot(rt.e, kinds, st.lostTier);
+      if (spot) {
+        st.smithChest = spot;
+        st.smithKinds = kinds;
+        st.phase = "fetch_smith";
+        return;
+      }
     }
   }
   if (!st.needTool) {
     st.needTool = what;
-    const because = smithWaitLine(rt.e, kinds);
+    const because = st.haulerBrings ? haulerWaitLine(rt.e, kinds, st.lostTier) : smithWaitLine(rt.e, kinds);
     emit(rt.e, "tool_needed", { needs: what, message: because }, `I need ${what === "pickaxe" ? "a pickaxe" : "a tool"} to keep going. ${because} Taking what I have to ${rt.job.deposit.label} and waiting there. Put one in that chest or my home chest, or tap me holding one.`);
   }
   st.phase = "to_deposit";

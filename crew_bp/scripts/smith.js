@@ -1,7 +1,8 @@
 // The Smith. An anvil in the barrel hires one. It works a forge: fuel in the chest on top,
 // results in the chest underneath, materials from the depot and settlement chests (never a home
 // chest). It smelts ore, crafts tools, swords, and armor, repairs them, and keeps two wooden
-// tools for each tool-using worker. Other workers walk here for a replacement.
+// tools for each tool-using worker. With no Hauler, other workers walk here for a replacement.
+// With a Hauler, that worker waits and the Hauler brings the tool (specs/hauler-supplies.md).
 import { ItemStack, world } from "@minecraft/server";
 import { EXHAUSTED, energy, getHome, setEnergy } from "./life.js";
 import { addStorage, getSeen, noteChestUse, peopleOf, rosterOf, settlementOf, storageSpots } from "./settlement.js";

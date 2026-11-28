@@ -33,6 +33,20 @@ server, which runs as SYSTEM: `C:\Windows\System32\config\systemprofile\AppData\
 - [ ] EW9. Lay a path: tap a start on grass, tap an end, width 3, confirm. The ribbon is dirt path and follows the ground. Add a third point on a second path and check the turn. A stretch over stone uses gravel or cobble if the Digger has some. A house corner in the ribbon is skipped.
 - [ ] EW10. A Miner refuses Flatten, Terrace and Lay a path from the menu, the stake, and the slash commands, with the Digger named in the message. Stop and Continue a half-finished flatten, terrace and path after a reload.
 
+**Hauler supplies (built with this branch, mock-tested; staging first)**
+
+- [ ] HS1. A Miner in a mine with under 16 torches (or under 2 food, or no spare pick) is topped up by the
+      Hauler on a daily round: the items land in the Miner's inventory, not in a chest. The depot
+      still ends the day sorted.
+- [ ] HS2. Break a Miner's last wooden pick while a Hauler and a Smith are in the settlement. The Miner
+      waits. The Hauler brings the wooden pick from the Smith's chest (a diamond pick stays). With
+      the Hauler dismissed, the Miner walks to that chest instead.
+- [ ] HS3. A worn pick left in the Miner's drop-off chest is carried to the chest under the forge. The
+      Miner's kit and a home chest are not touched.
+- [ ] HS4. Empty the depot of torches. The Hauler says so once and does not invent any. After Stop it
+      does not set off again until Continue, Deliver supplies now, or Do a round now.
+- [ ] HS5. `/crew:supply <hauler>` and Deliver supplies now work for a Hauler. A Digger refuses them.
+
 **Smith (built with this branch, mock-tested; staging first)**
 - [ ] S1. Craft a forge (iron ingots around a furnace, three coal along the bottom). The icon has a
       black outline. Place it with coal in a chest on top and an empty chest underneath.

@@ -35,6 +35,9 @@ const SC = () => settlementOf({ id: "p3", name: "Cal" });
 const P = { x: 7020, y: 65, z: 7000 };
 const p = chest(P);
 const dig = spawnWorker(ow, { x: 7020.5, y: 65, z: 7003.5 }, { id: "p1", name: "Brian" }, "Fixdig", [new ItemStack("minecraft:iron_shovel")]).e;
+dig.inv.setItem(2, new ItemStack("minecraft:stone_shovel"));
+dig.inv.setItem(6, new ItemStack("minecraft:torch", 64));
+dig.inv.setItem(7, new ItemStack("minecraft:bread", 8));
 setJSON(dig, "crew:lastDeposit", { ...P, dim: OW, label: "Fixdig's chest" });
 const H = spawnWorker(ow, { x: 7002.5, y: 65, z: 6997.5 }, { id: "p1", name: "Brian" }, "Fixer", [new ItemStack("minecraft:bundle"), new ItemStack("minecraft:leather_boots")]).e;
 H.setDynamicProperty("crew:haulOff", true); // no rounds by itself until a part asks for one

@@ -20,7 +20,7 @@ import { inGuard, prospectGeom } from "./plans.js";
 import { branchLevels, buildEntrance, guardOf, homeEntrance, levelText, mineTitle } from "./prospect.js";
 import { CLEAR_ABOVE_MAX, layersAbove } from "./blocks.js";
 import { quarryGeom } from "./plans.js";
-import { HOLD_AFTER_ORDER, isHomeChest, isSettlementChest, roundJob } from "./hauler.js";
+import { HOLD_AFTER_ORDER, isHomeChest, isSettlementChest, roundJob, supplyJob } from "./hauler.js";
 import { earthLabel, earthWaiting, isEarth } from "./earthworks.js";
 
 /** @typedef {import("./store.js").Commander} Commander */
@@ -64,9 +64,9 @@ function dispatchOne(by, order) {
   const byRef = { id: by.id, name: by.name, console: !!by.console };
   // an order that gives it something to do wakes it, and at night it stays up to do it
   // (go_home isn't here on purpose: sent at night, the worker walks home and the routine puts it to bed)
-  if (["come", "drop_off", "resume", "quarry", "branch_mine", "prospect", "forest", "field", "haul", "haul_now", "smith"].includes(v.job) || isEarth(v.job)) keepUp(e);
+  if (["come", "drop_off", "resume", "quarry", "branch_mine", "prospect", "forest", "field", "haul", "haul_now", "supply", "smith"].includes(v.job) || isEarth(v.job)) keepUp(e);
   const hauler = roleOf(e) === "Hauler";
-  if (hauler && ["resume", "haul_now", "round"].includes(v.job)) e.setDynamicProperty("crew:hold", undefined);
+  if (hauler && ["resume", "haul_now", "round", "supply"].includes(v.job)) e.setDynamicProperty("crew:hold", undefined);
 
   switch (v.job) {
     case "stop":
@@ -336,6 +336,13 @@ function dispatchOne(by, order) {
       if (!r.job.route.length) return { ok: false, message: `${m.name} has no chests to collect from: its settlement's Diggers and Miners haven't dropped off anywhere yet, and it has no pickup points (tap a chest with the Survey Stake while it's linked).` };
       stopJob(e, undefined, true); // a round in progress isn't kept to pick up later: this one replaces it
       setJSON(e, "crew:paused", undefined);
+      startJob(e, r.job);
+      return { ok: true, message: r.message };
+    }
+    case "supply": {
+      e.setDynamicProperty("crew:haulOff", undefined);
+      const r = supplyJob(e, "now", byRef);
+      if (!r.ok) return r;
       startJob(e, r.job);
       return { ok: true, message: r.message };
     }
