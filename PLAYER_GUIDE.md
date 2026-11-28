@@ -14,15 +14,16 @@ or pick "How workers work" in any worker's menu.
 9. [Torches](#torches)
 10. [Getting your stuff](#getting-your-stuff)
 11. [Home, sleep and energy](#home-sleep-and-energy)
-12. [Your settlement](#your-settlement)
-13. [Haulers](#haulers)
-14. [Stop and continue](#stop-and-continue)
-15. [Sharing and good manners](#sharing-and-good-manners)
-16. [The Sifter](#the-sifter)
-17. [The Smith](#the-smith)
-18. [Dev mode](#dev-mode)
-19. [Commands](#commands)
-20. [Tips](#tips)
+12. [Ranks and journal](#ranks-and-journal)
+13. [Your settlement](#your-settlement)
+14. [Haulers](#haulers)
+15. [Stop and continue](#stop-and-continue)
+16. [Sharing and good manners](#sharing-and-good-manners)
+17. [The Sifter](#the-sifter)
+18. [The Smith](#the-smith)
+19. [Dev mode](#dev-mode)
+20. [Commands](#commands)
+21. [Tips](#tips)
 
 ## Build a worker
 
@@ -178,7 +179,9 @@ Its tools, torches and food always stay with it.
 
 Workers live by the day, like villagers. **Give yours a home**: with the Survey Stake linked to it, tap a bed (from any distance). Or stand next to a bed, crouch-tap the worker, pick **Home**, then **Make the bed next to me its home**. One worker per bed. The nearest chest or barrel (within 8 blocks) becomes its **home chest**; tap another chest with the stake to change it.
 
-- **At dusk** it pauses its job, walks home, drops off what it dug in the home chest and goes to bed.
+- **Around noon** it takes a short break and eats if it has food. When home is close it walks there. When home is far it eats where it is working. A Hauler keeps its rounds. A Sifter rests at the sieve (a powered sieve keeps running).
+- **Before night** workers near the settlement gather at the bell (or by home, if there is no bell), talk for a little while, then head home. A worker who is too far away to make it skips the gathering and keeps working until it is time to leave.
+- **Before dusk** it starts home, so a short walk has it in bed by sunset. It still pauses the job, drops off what it dug in the home chest, and sleeps.
 - **In the morning** it takes torches, food and spare tools from the home chest and goes back to its job where it left off.
 - **A safe bed** has a roof over it and no monsters nearby. It sleeps badly in an unsafe one and tells you why.
 - With no home it sleeps wherever it is, and rests less.
@@ -187,6 +190,18 @@ Workers live by the day, like villagers. **Give yours a home**: with the Survey 
 **Energy:** digging tires it out. A tired worker digs slower; a worn-out one stops for a rest. Sleep gets its energy back. **Food** does too (bread, cooked meat or fish, baked potatoes and more): put some in its home chest, or give it some when you build it, and it eats when it's tired. Food is never required.
 
 Tip: put a bed and a chest near a mine so its walk home is short.
+
+## Ranks and journal
+
+Each worker has a **rank** for the job it is doing now: Novice, Apprentice, Journeyman, Expert, then Master. Mining, digging, cutting, harvesting, hauling, and sifting each keep their own score. A higher rank works a little faster. A Hauler can carry a few more stacks. A Master wears tools down more slowly, and a Master Miner notices exposed ore from a bit farther along a tunnel. They still only know what they can see.
+
+The rank shows as a small **badge** on the chest, and in the menu under the name. With nothing to do, a worker with a home strolls near that home. When you walk past, it glances at you.
+
+Each worker also has a **personality** (a favourite and a little habit) that stays if you rename them. The menu has **Reroll personality** if you want a new one.
+
+Open the menu to read the **journal**: the last 14 days, one line each. If you have been away, that menu says what this worker did while you were gone. It does not send that as chat when you log in.
+
+Stand close and it may say hello, or react when it finds something or meets lava. Those lines stay short, and only people nearby hear them. The usual messages (job done, tool broke, and the rest) still reach you wherever you are.
 
 ## Your settlement
 

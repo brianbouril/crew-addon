@@ -10,11 +10,12 @@ import { KIT_SLOTS, addToKit, chooseTool, freeHaulSlots, kit, kitText, roleKinds
 import { center, dist, floorV, fmt, getJSON, lerp, setJSON, onlinePlayer, sameV, up } from "./util.js";
 import { emit, holdTool, loadedWorkers, meta, migrateRole, roleOf, syncRole, updateTag } from "./workers.js";
 import { isProtected, noteChestUse, saveSeen } from "./settlement.js";
-import { DRAIN_PER_BLOCK, EXHAUSTED, REST, TIRED, TIRED_SLOWDOWN, bedPose, bedSafety, bedside, eatOne, energy, energyWord, getHome, isNight, isSupply, restock, setEnergy } from "./life.js";
+import { DRAIN_PER_BLOCK, DUSK, EXHAUSTED, GATHER_TO, HEAD_HOME, MIDDAY_FROM, MIDDAY_TO, REST, TIRED, TIRED_SLOWDOWN, bedPose, bedSafety, bedside, eatOne, energy, energyWord, getHome, isNight, isSupply, restock, setEnergy } from "./life.js";
 import { buildEntrance } from "./prospect.js";
 import { pullCappedTool, smithIdle, smithStatus, smithToolSpot, smithWaitLine, stepSmith } from "./smith.js";
-import { CARGO_END, HAUL_SLOTS, SLOT_WORDS, haulStatus, haulerIdle, haulerIdleStatus, haulerWaitLine, isHaulJob, keepsItem, newDay, settlementHasHauler, showLoad, stepHaul } from "./hauler.js";
+import { SLOT_WORDS, haulStatus, haulerIdle, haulerIdleStatus, haulerWaitLine, isHaulJob, keepsItem, newDay, settlementHasHauler, showLoad, stepHaul } from "./hauler.js";
 import { earthLabel, earthStatus, isEarthJob, stepEarth } from "./earthworks.js";
+import { cargoLimit, glanceState, greetNearby, mingle, noteEvent, noteWork, oreSightReach, pauseStation, planDay, react, resumeStation, sayNear, speedFactor, wearStride } from "./character.js";
 
 /**
  * @typedef {import("@minecraft/server").Entity} Entity
@@ -107,6 +108,9 @@ function glideAt(m, t) {
 // ---------- lifecycle ----------
 /** @param {Entity} e @param {any} job */
 export function startJob(e, job) {
+  // So a job ordered during the midday break is not paused again the same day.
+  job.began = world.getTimeOfDay();
+  job.beganDay = world.getDay();
   stopJob(e, undefined);
   const st = { phase: job.type === "come" ? "walking" : job.type === "smith" ? "to_forge" : job.type === "prospect" ? "entrance" : isEarthJob(job) ? "work" : "travel_in", i: 0, pct: 0, finds: [], hazards: {}, blinks: 0, uses: {}, skipped: [], skipCount: {}, skipTotal: 0 };
   e.setDynamicProperty("crew:earthWait", undefined);
@@ -210,8 +214,9 @@ export function pausedJob(e) {
  * Picks the paused dig job back up from where it stopped (walks back to its last spot first).
  * Returns the job, or undefined if there's nothing to continue.
  * @param {Entity} e
+ * @param {boolean} [quiet]  a midday break picks the job up without a chat line
  */
-export function resumeJob(e) {
+export function resumeJob(e, quiet = false) {
   const saved = getJSON(e, "crew:paused", undefined);
   if (!saved?.job || !saved?.st) return undefined;
   stopJob(e, undefined); // ends a drop-off or come-here in progress
@@ -225,11 +230,13 @@ export function resumeJob(e) {
   e.triggerEvent("crew:start_work");
   active.set(e.id, { e, job, st, saveIn: 20, areaIn: 0 });
   const pct = Math.floor(100 * doneShare(job, st));
-  if (job.type === "round") emit(e, "job_resumed", { mode: "round", chest: st.idx ?? 0, chests: job.route?.length ?? 0 }, `picking the ${digName(job)} back up (${Math.min(job.route?.length ?? 0, (st.idx ?? 0) + 1)} of ${job.route?.length ?? 0} chests).`);
-  else if (job.type === "supply") emit(e, "job_resumed", { mode: "supply" }, "picking the delivery back up.");
-  else if (job.type === "smith") emit(e, "job_resumed", { mode: "smith" }, `picking the forge back up.`);
-  else if (isPlot(job)) emit(e, "job_resumed", { mode: job.type, step: st.i, total: job.geom?.total }, `picking the ${digName(job)} back up.`);
-  else emit(e, "job_resumed", { mode: job.type, step: st.i, total: job.geom.total }, `picking the ${digName(job)} back up at ${pct}% (step ${st.i} of ${job.geom.total}).`);
+  if (!quiet) {
+    if (job.type === "round") emit(e, "job_resumed", { mode: "round", chest: st.idx ?? 0, chests: job.route?.length ?? 0 }, `picking the ${digName(job)} back up (${Math.min(job.route?.length ?? 0, (st.idx ?? 0) + 1)} of ${job.route?.length ?? 0} chests).`);
+    else if (job.type === "supply") emit(e, "job_resumed", { mode: "supply" }, "picking the delivery back up.");
+    else if (job.type === "smith") emit(e, "job_resumed", { mode: "smith" }, `picking the forge back up.`);
+    else if (isPlot(job)) emit(e, "job_resumed", { mode: job.type, step: st.i, total: job.geom?.total }, `picking the ${digName(job)} back up.`);
+    else emit(e, "job_resumed", { mode: job.type, step: st.i, total: job.geom.total }, `picking the ${digName(job)} back up at ${pct}% (step ${st.i} of ${job.geom.total}).`);
+  }
   return job;
 }
 
@@ -240,9 +247,11 @@ export function statusText(e) {
   const inv = /** @type {Container} */ (e.getComponent("minecraft:inventory")?.container);
   const isHauler = roleOf(e) === "Hauler";
   let hauling = inv ? inv.size - KIT_SLOTS - freeHaulSlots(inv) : 0;
+  const haulCap = isHauler ? cargoLimit(e) : 0;
   if (inv && isHauler) {
     hauling = 0;
-    for (let i = KIT_SLOTS; i < Math.min(CARGO_END, inv.size); i++) if (inv.getItem(i)) hauling++;
+    const end = Math.min(KIT_SLOTS + haulCap, inv.size);
+    for (let i = KIT_SLOTS; i < end; i++) if (inv.getItem(i)) hauling++;
   }
   const tools = inv ? kitText(kit(inv)) : "no tools";
   const where = fmt(e.location);
@@ -282,7 +291,7 @@ export function statusText(e) {
   const en = energy(e);
   const home = getHome(e);
   const homeLine = home ? `Home: the bed at ${fmt(home.head)}${home.chest ? `, chest at ${fmt(home.chest)}` : ", no home chest"}.` : "No home yet (stand by a bed and pick Home, Set home).";
-  return `${line}\nEnergy ${Math.round(en)}% (${energyWord(en)}). ${homeLine}\nCarrying ${hauling}/${isHauler ? HAUL_SLOTS : inv ? inv.size - KIT_SLOTS : 31} stacks.${isHauler ? "" : ` Tools: ${tools}${toolPref(e) === "fastest" ? " (uses the fastest)" : ""}.`}${torches ? ` Torches: ${torches}.` : ""}`;
+  return `${line}\nEnergy ${Math.round(en)}% (${energyWord(en)}). ${homeLine}\nCarrying ${hauling}/${isHauler ? haulCap : inv ? inv.size - KIT_SLOTS : 31} stacks.${isHauler ? "" : ` Tools: ${tools}${toolPref(e) === "fastest" ? " (uses the fastest)" : ""}.`}${torches ? ` Torches: ${torches}.` : ""}`;
 }
 
 /** @param {Container} inv @param {string} id */
@@ -293,6 +302,84 @@ export function countItem(inv, id) {
     if (it?.typeId === id) n += it.amount;
   }
   return n;
+}
+
+/** Faces a passing player and skips work for a few ticks. @param {Runtime} rt */
+function holdGlance(rt) {
+  const g = glanceState(rt.e);
+  if (!g.hold) return false;
+  try {
+    rt.e.setProperty("crew:anim", 0);
+    if (g.face) rt.e.teleport(rt.e.location, { facingLocation: g.face });
+  } catch {
+    /* cosmetic */
+  }
+  return true;
+}
+
+/** Starts a break, the gathering, the walk home, or a stroll back toward the bed. @param {Entity} e @param {ReturnType<typeof planDay>} plan */
+function applyPlan(e, plan) {
+  const id = `day${Date.now().toString(36)}`;
+  const by = { name: "routine", console: true };
+  const cur = active.get(e.id)?.job ?? getJSON(e, "crew:job", undefined);
+  const interrupted = isWork(cur);
+  if (plan.action === "home") {
+    startRest(e, "night");
+    return;
+  }
+  if (plan.action === "break") {
+    if (plan.spot === "station") pauseStation(e);
+    startJob(e, { type: "break", id, by, spot: plan.spot, at: plan.at });
+  } else if (plan.action === "gather") {
+    startJob(e, { type: "gather", id, by, at: plan.at, label: plan.label });
+  } else if (plan.action === "stroll") {
+    startJob(e, { type: "stroll", id, by, at: plan.at });
+  }
+  // The paused dig is picked up in the morning if the gathering or the walk home took over.
+  if (interrupted && plan.action !== "break") e.setDynamicProperty("crew:autoResume", true);
+}
+
+/**
+ * Midday break, evening gathering, and the idle stroll back to the bedside.
+ * The break uses crew:paused the same way night does, then resumes quietly.
+ * @param {Runtime} rt
+ */
+function stepSocial(rt) {
+  const { e, job, st } = rt;
+  if (job.type === "stroll") {
+    e.setProperty("crew:anim", rt.walk?.path ? 1 : 0);
+    if (walkTo(rt, job.at, 4) !== "moving") stopJob(e, undefined);
+    return;
+  }
+  if (job.type === "gather") {
+    const arrived = walkTo(rt, job.at, 3) === "arrived";
+    e.setProperty("crew:anim", arrived ? 0 : rt.walk?.path ? 1 : 0);
+    if (arrived) mingle(e);
+    const tod = world.getTimeOfDay();
+    if (tod >= GATHER_TO || tod >= DUSK || isNight()) startRest(e, "night");
+    return;
+  }
+  if (job.spot === "home" && job.at && !st.there) {
+    e.setProperty("crew:anim", rt.walk?.path ? 1 : 0);
+    if (walkTo(rt, job.at, 2.5) !== "arrived") return;
+    st.there = true;
+  }
+  if (!st.ate) {
+    const inv = /** @type {Container} */ (e.getComponent("minecraft:inventory")?.container);
+    if (inv) eatOne(e, inv);
+    st.ate = true;
+    try {
+      e.setProperty("crew:anim", 4);
+    } catch {
+      /* cosmetic */
+    }
+    sayNear(e, "flavor", "A short rest.");
+  }
+  const tod = world.getTimeOfDay();
+  if (tod < MIDDAY_FROM || tod >= MIDDAY_TO || isNight()) {
+    resumeStation(e);
+    if (!resumeJob(e, true)) stopJob(e, undefined);
+  }
 }
 
 // ---------- the tick loop ----------
@@ -306,17 +393,21 @@ export function startEngine() {
       try {
         // a Hauler's round takes its own work area (and waits for one); tidying the depot needs none
         if (rt.job.type !== "round" && rt.job.type !== "tidy" && rt.job.type !== "supply") keepLoaded(rt);
-        if (rt.job.type === "come") stepCome(rt);
-        else if (rt.job.type === "drop_off") stepDropOff(rt);
-        else if (rt.job.type === "rest") stepRest(rt);
-        else if (isPlot(rt.job)) stepPlot(rt, { walkTo });
-        else if (isHaulJob(rt.job)) stepHaul(rt, haulCtx);
-        else if (isEarthJob(rt.job)) {
-          stepEarth(rt, { walkTo });
-          if (rt.st.finished && active.get(rt.e.id) === rt) stopJob(rt.e, undefined);
+        const glancing = rt.job.type !== "rest" && holdGlance(rt);
+        if (!glancing) {
+          if (rt.job.type === "come") stepCome(rt);
+          else if (rt.job.type === "drop_off") stepDropOff(rt);
+          else if (rt.job.type === "rest") stepRest(rt);
+          else if (rt.job.type === "break" || rt.job.type === "gather" || rt.job.type === "stroll") stepSocial(rt);
+          else if (isPlot(rt.job)) stepPlot(rt, { walkTo });
+          else if (isHaulJob(rt.job)) stepHaul(rt, haulCtx);
+          else if (isEarthJob(rt.job)) {
+            stepEarth(rt, { walkTo });
+            if (rt.st.finished && active.get(rt.e.id) === rt) stopJob(rt.e, undefined);
+          }
+          else if (rt.job.type === "smith") stepSmith(rt, smithCtx);
+          else stepDig(rt);
         }
-        else if (rt.job.type === "smith") stepSmith(rt, smithCtx);
-        else stepDig(rt);
         // twice a second: never inside a block (not while lying on its bed, which is meant to overlap)
         if (rt.job.type !== "rest" && active.get(rt.e.id) === rt && (rt.unstickIn = (rt.unstickIn ?? 10) - 1) <= 0) {
           rt.unstickIn = 10;
@@ -371,6 +462,12 @@ function routine() {
       if (job?.type === "rest") continue;
       if (!job) setEnergy(e, energy(e) + 0.1);
       if (!night) {
+        greetNearby(e);
+        const plan = planDay(e, job);
+        if (plan.action !== "none") {
+          applyPlan(e, plan);
+          continue;
+        }
         // an idle Hauler starts its rounds, extra trips and tidying by itself
         if (hauler && !job) haulerIdle(e, haulCtx);
         if (roleOf(e) === "Smith" && !job) smithIdle(e, { startJob });
@@ -433,6 +530,9 @@ export function startRest(e, reason) {
   const home = getHome(e);
   startJob(e, { type: "rest", id: `rest${Date.now().toString(36)}`, by: { name: "routine", console: true }, reason });
   if (resume) e.setDynamicProperty("crew:autoResume", true);
+  // Heading home before sunset: stay in bed until night (or until the clock jumps to morning).
+  const rt = active.get(e.id);
+  if (rt && reason === "night" && !isNight()) rt.st.holdForDusk = true;
   const what = resume ? ` I'll pick the ${digName(job)} back up ${reason === "night" ? "in the morning" : "after a rest"}.` : "";
   const where = home ? "heading home to sleep" : "sleeping right here (I have no home: set one by a bed for a proper rest)";
   emit(e, "rest", { reason, home: !!home }, reason === "night" ? `It's getting dark, so I'm ${where}.${what}` : `I'm worn out, so I'm ${where}.${what}`);
@@ -487,6 +587,17 @@ function stepRest(rt) {
       return;
     }
     case "asleep": {
+      if (st.holdForDusk) {
+        const tod = world.getTimeOfDay();
+        if (isNight()) {
+          st.holdForDusk = false;
+          st.sleptNight = true;
+        } else if (tod < HEAD_HOME) {
+          // The night was skipped (players slept) without this tick seeing it.
+          st.holdForDusk = false;
+          st.sleptNight = true;
+        } else return;
+      }
       const q = REST[/** @type {"safe"|"unsafe"|"rough"} */ (st.quality ?? "rough")];
       if (energy(e) < q.cap) setEnergy(e, Math.min(q.cap, energy(e) + q.rate));
       const night = isNight();
@@ -1326,6 +1437,8 @@ function mineCell(rt, c, inv, k, dry) {
     if (id.includes("lava") && !st.hazards.lava) {
       st.hazards.lava = true;
       emit(e, "hazard", { kind: "lava", at: fmt(c) }, `hit lava at ${fmt(c)}. Leaving liquids in place and carrying on.`);
+      noteEvent(e, "a lava scare");
+      react(e, "lava");
     }
     return { res: "air", ...no };
   }
@@ -1349,7 +1462,8 @@ function mineCell(rt, c, inv, k, dry) {
   // a tired worker digs slower; every block it breaks tires it a little
   const tired = energy(e) < TIRED;
   const base = ticksFor(tool, inv, testFast(), id);
-  const ticks = tired ? Math.round(base * TIRED_SLOWDOWN) : base;
+  const sped = Math.max(1, Math.round(base / speedFactor(e)));
+  const ticks = tired ? Math.round(sped * TIRED_SLOWDOWN) : sped;
   // first look: how long it takes and with what, so it can swing that long before the block breaks
   if (dry) return { res: "mined", ticks, grav: false, tool: tool?.info.id, id };
   if (sign) noteFind(rt, sign, c);
@@ -1360,6 +1474,14 @@ function mineCell(rt, c, inv, k, dry) {
   const above = dim.getBlock({ x: c.x, y: c.y + 1, z: c.z });
   const grav = !!above && GRAVITY.test(above.typeId);
   dim.setBlockType(c, "minecraft:air");
+  noteWork(e, "blocks", 1);
+  if (ORE.test(id)) {
+    noteWork(e, "finds", 1);
+    if (/diamond|emerald/.test(id)) {
+      noteEvent(e, id.includes("diamond") ? "a diamond" : "an emerald");
+      react(e, "find");
+    }
+  }
   if (job.type === "prospect" && job.quotaOre && oreMatches(job.quotaOre, id)) {
     st.quotaGot = (st.quotaGot ?? 0) + 1;
     if (job.quota && st.quotaGot >= job.quota) st.quotaHit = true;
@@ -1381,7 +1503,7 @@ function mineCell(rt, c, inv, k, dry) {
   if (!tool) return { res: "mined", ticks, grav, id };
   const label = tool.info.label;
   const used = { tool: tool.info.id, id };
-  const w = wear(inv, tool, st.uses);
+  const w = wear(inv, tool, st.uses, wearStride(e));
   if (w === "low") emit(e, "tool_low", { tool: label }, `my ${label} is nearly worn out (10% left).`);
   if (w === "broke") {
     st.lostTier = tool.info.tier;
@@ -1495,13 +1617,15 @@ function queueCaveOre(rt, opened) {
   }
   const seen = new Set();
   let n = 0;
-  while (airQ.length && n < 16 && (rt.st.caveOre ?? 0) < 8) {
+  const sight = oreSightReach(rt.e);
+  while (airQ.length && n < sight && (rt.st.caveOre ?? 0) < 8) {
     const a = /** @type {V3} */ (airQ.shift());
     const k = `${a.x},${a.y},${a.z}`;
     if (seen.has(k)) continue;
     seen.add(k);
     n++;
-    if (Math.max(Math.abs(a.x - rt.job.geom.anchor.x), Math.abs(a.z - rt.job.geom.anchor.z)) > rt.job.geom.range + 8) continue;
+    const sightExtra = sight - 16;
+    if (Math.max(Math.abs(a.x - rt.job.geom.anchor.x), Math.abs(a.z - rt.job.geom.anchor.z)) > rt.job.geom.range + 8 + sightExtra) continue;
     for (const [dx, dy, dz] of DIR6) {
       const q = { x: a.x + dx, y: a.y + dy, z: a.z + dz };
       if (inProspectPlan(rt.job.geom, q) || prospectBlocked(rt.job, q)) continue;

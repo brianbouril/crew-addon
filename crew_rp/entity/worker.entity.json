@@ -12,7 +12,12 @@
         "farmer": "textures/entity/worker_farmer",
         "hauler": "textures/entity/worker_hauler",
         "sifter": "textures/entity/worker_sifter",
-        "smith": "textures/entity/worker_smith"
+        "smith": "textures/entity/worker_smith",
+        "rank_novice": "textures/entity/rank_novice",
+        "rank_apprentice": "textures/entity/rank_apprentice",
+        "rank_journeyman": "textures/entity/rank_journeyman",
+        "rank_expert": "textures/entity/rank_expert",
+        "rank_master": "textures/entity/rank_master"
       },
       "geometry": { "default": "geometry.crew_worker" },
       "scripts": {
@@ -32,7 +37,7 @@
         "sleep": "animation.crew_worker.sleep",
         "eat": "animation.crew_worker.eat"
       },
-      "render_controllers": ["controller.render.crew_worker"],
+      "render_controllers": ["controller.render.crew_worker", "controller.render.crew_rank_badge"],
       "spawn_egg": { "base_color": "#ff7814", "overlay_color": "#f5c414" }
     }
   }

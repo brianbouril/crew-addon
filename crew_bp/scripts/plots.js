@@ -6,6 +6,7 @@ import { AIR } from "./blocks.js";
 import { getHome } from "./life.js";
 import { noteChestUse } from "./settlement.js";
 import { KIT_SLOTS, chooseTool, kit, stash, ticksFor, toolInfo, toolPref, wear } from "./tools.js";
+import { noteWork, speedFactor, wearStride } from "./character.js";
 import { fmt } from "./util.js";
 import { emit, holdTool } from "./workers.js";
 
@@ -353,11 +354,12 @@ function breakAt(rt, inv, c) {
   const item = using ? inv.getItem(using.slot) : undefined;
   const drops = world.getLootTableManager().generateLootFromBlock(block, item) ?? [];
   dim.setBlockType(c, "minecraft:air");
+  if (woodKind(id)) noteWork(rt.e, "logs", 1);
   for (const drop of drops) {
     const left = stash(inv, drop);
     if (left) dim.spawnItem(left, rt.e.location);
   }
-  if (using) wear(inv, using, rt.st.uses ??= {});
+  if (using) wear(inv, using, rt.st.uses ??= {}, wearStride(rt.e));
   holdTool(rt.e, using?.info.id);
 }
 
@@ -540,6 +542,7 @@ function doAction(rt, inv, act) {
   if (act.kind === "harvest") {
     const spec = act.crop;
     if (spec?.mode === "stem") return;
+    noteWork(rt.e, "crops", 1);
     breakAt(rt, inv, act.at);
     doAction(rt, inv, { kind: "plant", at: act.at, item: spec.item });
   }
@@ -610,7 +613,7 @@ export function stepPlot(rt, ctx) {
       if (act.kind === "break") {
         const id = e.dimension.getBlock(act.at)?.typeId ?? "minecraft:air";
         const axe = kit(inv).find((t) => t.info.kind === "axe");
-        st.cool = ticksFor(woodKind(id) ? axe : undefined, inv, testFast(), id || "minecraft:oak_log");
+        st.cool = Math.max(1, Math.round(ticksFor(woodKind(id) ? axe : undefined, inv, testFast(), id || "minecraft:oak_log") / speedFactor(e)));
         holdTool(e, axe?.info.id);
         e.setProperty("crew:anim", 2);
         try {

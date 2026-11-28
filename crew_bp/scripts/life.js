@@ -11,10 +11,24 @@ import { getJSON, setJSON } from "./util.js";
 /** @typedef {{dim: string, head: V3, foot: V3, chest?: V3}} Home */
 
 // ---------- the day clock ----------
-/** Time of day when workers head home (sunset; 0 is morning, 6000 noon). */
+/** Time of day when night starts (sunset; 0 is morning, 6000 noon). Workers should already be in bed. */
 export const DUSK = 12000;
 /** Dawn: the sun starts to rise and workers get up (villagers do too). */
 export const DAWN = 23000;
+/**
+ * Villager-style day (Brian, 2026-11-28). Ticks are time of day.
+ * Work until noon, a short break, work again, an evening gathering, then the walk home.
+ * A level step is about 7 ticks (runner MOVE_TICKS); the character module uses 8 ticks a block
+ * when it decides a walk will not fit.
+ */
+/** Midday break, from noon. 1000 ticks (about 50 seconds): eat, then back to work. */
+export const MIDDAY_FROM = 6000;
+export const MIDDAY_TO = 7000;
+/** Evening gathering, before the head-home hour. 1000 ticks to reach the bell and mingle. */
+export const GATHER_FROM = 10000;
+export const GATHER_TO = 11000;
+/** Leave for bed. A short walk from the gathering finishes by dusk. */
+export const HEAD_HOME = 11000;
 /** Night = dusk until dawn. Read fresh every time, so a skipped night or a restart needs no bookkeeping. */
 export const isNight = () => {
   const t = world.getTimeOfDay();

@@ -11,6 +11,7 @@
 // player: no rounds by itself until Continue), and the round itself in crew:job / crew:state.
 import { BlockPermutation, world } from "@minecraft/server";
 import { CARGO_END, HAUL_SLOTS, KIT_SLOTS, SUPPLY_FIRST, addToKit, isGear, isHaulerBuild, roleKinds, stash, toolInfo } from "./tools.js";
+import { cargoLimit, noteWork, speedFactor, supplyFrom } from "./character.js";
 import { DAWN, DRAIN_PER_BLOCK, DUSK, EXHAUSTED, FOOD, PACKED_FOOD, PACKED_TORCHES, TIRED, eatOne, energy, isFood, isNight, setEnergy } from "./life.js";
 import { dist, floorV, fmt, getJSON, onlinePlayer, setJSON, tell } from "./util.js";
 import { emit, loadedWorkers, meta, roleOf } from "./workers.js";
@@ -74,7 +75,8 @@ export const isHaulJob = (/** @type {any} */ job) => HAUL_JOBS.includes(job?.typ
  */
 export function keepsItem(e, slot, item) {
   if (slot < KIT_SLOTS && (toolInfo(item) || isGear(item.typeId))) return true;
-  if (slot >= SUPPLY_FIRST && isHauler(e) && (item.typeId === CHEST || item.typeId in FOOD)) return true;
+  // A higher rank extends cargo into what used to be the first supply slots. Novice still starts supplies at 23.
+  if (slot >= supplyFrom(e) && isHauler(e) && (item.typeId === CHEST || item.typeId in FOOD)) return true;
   return false;
 }
 
@@ -217,23 +219,24 @@ function hasRoom(c, item) {
 }
 /** @param {Entity} e */
 const invOf = (e) => /** @type {Container} */ (e.getComponent("minecraft:inventory")?.container);
-/** Cargo stacks (slot and item), in slot order. @param {Container} inv */
-function cargo(inv) {
+/** Cargo stacks (slot and item), in slot order. `who` widens the slots for a higher rank. @param {Container} inv @param {Entity} [who] */
+function cargo(inv, who) {
   /** @type {{slot: number, item: import("@minecraft/server").ItemStack}[]} */
   const out = [];
-  for (let i = KIT_SLOTS; i < Math.min(CARGO_END, inv.size); i++) {
+  const end = who ? KIT_SLOTS + cargoLimit(who) : CARGO_END;
+  for (let i = KIT_SLOTS; i < Math.min(end, inv.size); i++) {
     const it = inv.getItem(i);
     if (it) out.push({ slot: i, item: it });
   }
   return out;
 }
-/** Cargo slots in use (0..18). @param {Entity} e */
+/** Cargo slots in use (0..18 at Novice, more at higher ranks). @param {Entity} e */
 export const cargoUsed = (e) => {
   const inv = invOf(e);
-  return inv ? cargo(inv).length : 0;
+  return inv ? cargo(inv, e).length : 0;
 };
-/** Adds to the cargo slots (5-22) only. Returns what didn't fit. @param {Container} inv @param {import("@minecraft/server").ItemStack} item */
-const toCargo = (inv, item) => stash(inv, item, KIT_SLOTS, CARGO_END);
+/** Adds to the cargo slots only. Returns what didn't fit. @param {Container} inv @param {import("@minecraft/server").ItemStack} item @param {Entity} [who] */
+const toCargo = (inv, item, who) => stash(inv, item, KIT_SLOTS, who ? KIT_SLOTS + cargoLimit(who) : CARGO_END);
 /**
  * Hands chest items to it (a player's tap with chests in hand): kept as supplies for the depot.
  * @param {Entity} e @param {import("@minecraft/server").ItemStack} item @returns {import("@minecraft/server").ItemStack | undefined} what didn't fit
@@ -241,20 +244,22 @@ const toCargo = (inv, item) => stash(inv, item, KIT_SLOTS, CARGO_END);
 export function takeChests(e, item) {
   const inv = invOf(e);
   if (!inv || item.typeId !== CHEST) return item;
-  return stash(inv, item, SUPPLY_FIRST, inv.size);
+  return stash(inv, item, supplyFrom(e), inv.size);
 }
-/** Chest items it carries as supplies. @param {Container} inv */
-function chestSupply(inv) {
+/** Chest items it carries as supplies. @param {Container} inv @param {Entity} [who] */
+function chestSupply(inv, who) {
   let n = 0;
-  for (let i = SUPPLY_FIRST; i < inv.size; i++) {
+  const from = who ? supplyFrom(who) : SUPPLY_FIRST;
+  for (let i = from; i < inv.size; i++) {
     const it = inv.getItem(i);
     if (it?.typeId === CHEST) n += it.amount;
   }
   return n;
 }
-/** @param {Container} inv */
-function useChest(inv) {
-  for (let i = inv.size - 1; i >= SUPPLY_FIRST; i--) {
+/** @param {Container} inv @param {Entity} [who] */
+function useChest(inv, who) {
+  const from = who ? supplyFrom(who) : SUPPLY_FIRST;
+  for (let i = inv.size - 1; i >= from; i--) {
     const it = inv.getItem(i);
     if (it?.typeId !== CHEST) continue;
     if (it.amount > 1) {
@@ -509,7 +514,7 @@ export function haulerIdle(e, ctx) {
   // looking over the depot's chests every 10 seconds is plenty
   const k = (tidyIn.get(e.id) ?? 0) - 1;
   tidyIn.set(e.id, k > 0 ? k : 10);
-  if (k <= 0 && tidyPlan(s, chestSupply(invOf(e)) > 0)) startTidy(e, ctx);
+  if (k <= 0 && tidyPlan(s, chestSupply(invOf(e), e) > 0)) startTidy(e, ctx);
 }
 
 /** Seconds until an idle Hauler next looks over the depot for tidying, by worker id. @type {Map<string, number>} */
@@ -530,10 +535,11 @@ export function stepHaul(rt, ctx) {
   // tired: it eats its packed lunch (never the cargo), now and then, like a digger does
   if ((st.eatIn = (st.eatIn ?? 0) - 1) <= 0 && energy(e) < TIRED) {
     st.eatIn = 200;
-    eatOne(e, inv, SUPPLY_FIRST);
+    eatOne(e, inv, supplyFrom(e));
   }
-  const used = cargo(inv).length;
-  rt.pace = used >= HAUL_SLOTS ? SLOW_LOADED : 1;
+  const used = cargo(inv, e).length;
+  const cap = cargoLimit(e);
+  rt.pace = (used >= cap ? SLOW_LOADED : 1) / speedFactor(e);
   const loaded = used > 0;
   showLoad(e, used);
   e.setProperty("crew:anim", rt.walk?.path ? 1 : 0);
@@ -565,7 +571,7 @@ function walkedEnergy(rt, inv) {
   const d = Math.hypot(at.x - last.x, at.z - last.z);
   if (d <= 0 || d > 4) return; // a teleport (bed, shortcut) isn't walking
   rt.st.walked = (rt.st.walked ?? 0) + d;
-  setEnergy(rt.e, energy(rt.e) - d * drainPerBlock(cargo(inv).length / HAUL_SLOTS));
+  setEnergy(rt.e, energy(rt.e) - d * drainPerBlock(cargo(inv, rt.e).length / cargoLimit(rt.e)));
 }
 
 /** Should it head back and stop for the day (night, or worn out)? @param {Entity} e */
@@ -595,7 +601,7 @@ function stepRound(rt, ctx, inv) {
       if (job.tickingArea || takeArea(rt)) {
         st.wait = undefined;
         st.toldArea = false;
-        st.phase = cargo(inv).length ? "to_depot" : "to_pickup";
+        st.phase = cargo(inv, e).length ? "to_depot" : "to_pickup";
         return;
       }
       if (!st.toldArea) {
@@ -628,7 +634,7 @@ function stepRound(rt, ctx, inv) {
       e.setProperty("crew:anim", 0);
       if (--st.pause > 0) return;
       // an urgent delivery waits until this chest is finished, then the picked-up items go to the depot first
-      if (cargo(inv).length >= HAUL_SLOTS) {
+      if (cargo(inv, e).length >= cargoLimit(e)) {
         if (shouldDivert(e, st)) {
           st.didUrgent = true;
           st.divert = true;
@@ -683,7 +689,7 @@ function load(e, inv, sp, only, st) {
   for (let i = 0; i < c.size; i++) {
     const it = c.getItem(i);
     if (!it || (only && !only.includes(it.typeId))) continue;
-    const left = toCargo(inv, it);
+    const left = toCargo(inv, it, e);
     if (left && left.amount === it.amount) continue;
     c.setItem(i, left);
     n++;
@@ -825,12 +831,12 @@ function storeStep(rt, ctx, inv, d, done) {
         return;
       }
       cleanUnits(rt, d);
-      const items = cargo(inv);
+      const items = cargo(inv, e);
       if (!items.length) {
         st.full = false;
         return done();
       }
-      const have = chestSupply(inv) > 0;
+      const have = chestSupply(inv, e) > 0;
       /** @type {any} */
       let plan;
       let need = false;
@@ -891,7 +897,7 @@ function storeStep(rt, ctx, inv, d, done) {
       let unit = t.unit;
       if (t.kind === "place" || t.kind === "second") {
         const place = t.kind === "place" ? t.cells[0] : t.cell;
-        if (!cargo(inv).length || !isAir(d.dim, place) || !useChest(inv)) {
+        if (!cargo(inv, e).length || !isAir(d.dim, place) || !useChest(inv, e)) {
           st.phase = "store";
           return;
         }
@@ -906,6 +912,7 @@ function storeStep(rt, ctx, inv, d, done) {
       }
       const n = putInto(rt, inv, d, unit, t.item);
       st.stored = (st.stored ?? 0) + n;
+      if (n) noteWork(e, "delivered", n);
       st.pause = loadTicks(n);
       st.target = undefined;
       st.phase = "store";
@@ -926,7 +933,7 @@ function storeStep(rt, ctx, inv, d, done) {
       const c = containerAt(src.dim, src);
       let took = 0;
       if (c) {
-        const want = Math.max(1, chestLimit(d) - chestsPlaced(d) - chestSupply(inv));
+        const want = Math.max(1, chestLimit(d) - chestsPlaced(d) - chestSupply(inv, e));
         for (let i = 0; i < c.size && took < want; i++) {
           const it = c.getItem(i);
           if (it?.typeId !== CHEST) continue;
@@ -962,8 +969,8 @@ function storeStep(rt, ctx, inv, d, done) {
       }
       if (--st.retry > 0) return;
       st.retry = pace(RETRY_FULL);
-      const have = chestSupply(inv) > 0;
-      const can = cargo(inv).some(({ item }) => {
+      const have = chestSupply(inv, e) > 0;
+      const can = cargo(inv, e).some(({ item }) => {
         const t = targetFor(d, item, have);
         if (t.kind !== "full" && (t.kind !== "need" || !!chestSource(rt, d))) return true;
         return targetFor(d, item, false, true).kind === "store";
@@ -989,7 +996,7 @@ function putInto(rt, inv, d, unitIdx, forKind) {
   const u = d.units[unitIdx];
   if (!u) return 0;
   let n = 0;
-  for (const { slot, item } of cargo(inv)) {
+  for (const { slot, item } of cargo(inv, rt.e)) {
     if (item.typeId !== u.kind && item.typeId !== forKind) continue;
     let left = item;
     for (const c of u.cells) {
@@ -1112,7 +1119,7 @@ function stepHaulJob(rt, ctx, inv) {
       let n = 0, full = false;
       /** @type {Record<string, number>} */
       const want = st.loaded ?? {};
-      for (const { slot, item } of cargo(inv)) {
+      for (const { slot, item } of cargo(inv, e)) {
         const k = want[item.typeId] ?? 0;
         if (k <= 0) continue;
         const take = Math.min(k, item.amount);
@@ -1166,7 +1173,7 @@ function stepHaulJob(rt, ctx, inv) {
       const c = containerAt(job.from.dim, job.from);
       /** @type {Record<string, number>} */
       const want = st.loaded ?? {};
-      for (const { slot, item } of cargo(inv)) {
+      for (const { slot, item } of cargo(inv, e)) {
         const k = want[item.typeId] ?? 0;
         if (!c || k <= 0) continue;
         const part = item.clone();
@@ -1269,7 +1276,7 @@ function stepTidy(rt, ctx) {
         st.pause--;
         return;
       }
-      const t = tidyPlan(s, chestSupply(invOf(e)) > 0);
+      const t = tidyPlan(s, chestSupply(invOf(e), e) > 0);
       if (!t) {
         ctx.stopJob(e, undefined, true);
         return;
@@ -1299,7 +1306,7 @@ function stepTidy(rt, ctx) {
 function splitOut(rt, d, t) {
   const inv = invOf(rt.e);
   const from = containerAt(d.dim, t.cell);
-  if (!inv || !from || !isAir(d.dim, t.place) || chestsPlaced(d) >= chestLimit(d) || !useChest(inv)) return 0;
+  if (!inv || !from || !isAir(d.dim, t.place) || chestsPlaced(d) >= chestLimit(d) || !useChest(inv, rt.e)) return 0;
   placeDepotChest(d, t.place);
   d.units.push({ cells: [t.place], kind: t.item, group: groupOf(t.item) });
   saveDepotUnits(rt.job.sid ?? settlementFor(rt.e)?.id ?? "", d.units);
