@@ -3,15 +3,16 @@
   "animations": {
     "animation.crew_worker.look": {
       "loop": true,
-      "bones": { "head": { "rotation": ["query.target_x_rotation", "query.target_y_rotation", 0] } }
+      "bones": { "head": { "rotation": ["query.target_x_rotation", "query.target_y_rotation + query.property('crew:look')", 0] } }
     },
     "animation.crew_worker.walk": {
       "loop": true,
+      "anim_time_update": "math.max(query.modified_distance_moved, query.property('crew:walk'))",
       "bones": {
-        "rightArm": { "rotation": ["math.cos(query.life_time * 720) * 30", 0, 0] },
-        "leftArm": { "rotation": ["-math.cos(query.life_time * 720) * 30", 0, 0] },
-        "rightLeg": { "rotation": ["-math.cos(query.life_time * 720) * 35", 0, 0] },
-        "leftLeg": { "rotation": ["math.cos(query.life_time * 720) * 35", 0, 0] }
+        "rightArm": { "rotation": ["math.cos(query.anim_time * 38.17) * 40", 0, 0] },
+        "leftArm": { "rotation": ["math.cos(query.anim_time * 38.17) * -40", 0, 0] },
+        "rightLeg": { "rotation": ["math.cos(query.anim_time * 38.17) * -40", 0, 0] },
+        "leftLeg": { "rotation": ["math.cos(query.anim_time * 38.17) * 40", 0, 0] }
       }
     },
     "animation.crew_worker.mine": {

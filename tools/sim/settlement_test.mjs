@@ -72,7 +72,8 @@ check("crouch-tap on your own bell is cancelled (no ring)", crouchTap(brian, bel
 check("settlements are kept in world data (survive a restart)", JSON.parse(String(world.getDynamicProperty("crew:settlements")))[s.id]?.name === "Brian's Settlement");
 
 // a worker from an old save that only loads now: it joins, and nothing about it changes
-const old = ow.spawnEntity(WORKER_TYPE, { x: 2009.5, y: 65, z: 2002.5 });
+// Far enough that a straight walk to Brian doesn't finish during the 100 ticks below.
+const old = ow.spawnEntity(WORKER_TYPE, { x: 2060.5, y: 65, z: 2002.5 });
 const oldJob = { type: "come", id: "oldjob", by: { id: "p1", name: "Brian" }, target: { name: "Brian" } };
 const oldHome = { dim: "minecraft:overworld", head: { x: 2100, y: 65, z: 2100 }, foot: { x: 2100, y: 65, z: 2101 }, chest: { x: 2102, y: 65, z: 2100 } };
 old.setDynamicProperty("crew:name", "Oldie"); old.setDynamicProperty("crew:ownerId", "p1"); old.setDynamicProperty("crew:ownerName", "Brian");

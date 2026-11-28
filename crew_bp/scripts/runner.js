@@ -2,9 +2,9 @@
 // Digging follows the step list from plans.js; trips to the deposit and back use the A*
 // pathfinder in path.js. Tools come from the worker's kit (tools.js).
 import { world, system, BlockPermutation } from "@minecraft/server";
-import { AIR, FILL, GRAVITY, ORE, SIGNS, TORCH, VALUABLE, bestKind, blockName, canSee, keepIntact, needsOpening, passable, setOpen } from "./blocks.js";
+import { AIR, FILL, GRAVITY, ORE, SIGNS, TORCH, VALUABLE, bestKind, blockName, canSee, isWoodPassage, keepIntact, needsOpening, passable, passageMates, setOpen } from "./blocks.js";
 import { off, column, inBranchPlan, inProspectPlan, isStairBlock, prospectBlocked, startCell, stepAt } from "./plans.js";
-import { advance, atGoal, near, newSearch } from "./path.js";
+import { advance, atGoal, lineWalkable, near, newSearch, smoothPath } from "./path.js";
 import { plotStatus, stepPlot } from "./plots.js";
 import { KIT_SLOTS, addToKit, chooseTool, freeHaulSlots, kit, kitText, roleKinds, stash, ticksFor, toolInfo, toolPref, wear } from "./tools.js";
 import { center, dist, floorV, fmt, getJSON, lerp, setJSON, onlinePlayer, sameV, up } from "./util.js";
@@ -943,7 +943,13 @@ function work(rt, inv) {
     st.cool--;
     if (st.move) {
       const t = Math.min(1, Math.max(0, 1 - st.cool / st.move.n));
-      e.teleport(glideAt(st.move, ease(t)), st.move.face ? { facingLocation: st.move.face } : undefined);
+      const pos = glideAt(st.move, ease(t));
+      const prev = e.location;
+      const aim = st.move.face ?? st.move.to;
+      const target = yawToward(st.move.from, aim);
+      if (target !== undefined) turnToward(rt, target);
+      e.teleport(pos, rt.yaw !== undefined ? { rotation: { x: 0, y: rt.yaw } } : undefined);
+      bumpWalk(e, prev, pos);
       if (st.cool === 0) st.move = undefined; // the step is done: never replay it during a swing
     }
     return;
@@ -1793,8 +1799,66 @@ function finish(rt) {
 }
 
 // ---------- walking ----------
+const YAW_STEP = 22.5; // a right angle takes about 4 ticks
+
+/** Yaw in degrees that looks from `from` toward `to` (Bedrock: 0 faces +z). @param {V3} from @param {V3} to */
+function yawToward(from, to) {
+  const dx = to.x - from.x, dz = to.z - from.z;
+  if (dx * dx + dz * dz < 1e-8) return undefined;
+  return Math.atan2(-dx, dz) * 180 / Math.PI;
+}
+/** @param {number} d */
+function wrapYaw(d) {
+  let x = d;
+  while (x > 180) x -= 360;
+  while (x < -180) x += 360;
+  return x;
+}
+/** @param {number} cur @param {number} target */
+function blendYaw(cur, target) {
+  const d = wrapYaw(target - cur);
+  if (Math.abs(d) <= YAW_STEP) return wrapYaw(cur + d);
+  return wrapYaw(cur + Math.sign(d) * YAW_STEP);
+}
+/** Ease the body's yaw toward `target`. The first heading of a walk is set in one tick. @param {Runtime} rt @param {number} target */
+function turnToward(rt, target) {
+  rt.yaw = rt.yaw === undefined ? target : blendYaw(rt.yaw, target);
+  return rt.yaw;
+}
+/** Add the distance just moved so the walk cycle can follow the feet. @param {Entity} e @param {V3} from @param {V3} to */
+function bumpWalk(e, from, to) {
+  const d = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+  if (!(d > 0)) return;
+  const prev = Number(e.getProperty("crew:walk"));
+  let next = (Number.isFinite(prev) ? prev : 0) + d;
+  if (next >= 10000) next %= 10000;
+  e.setProperty("crew:walk", next);
+}
 /**
- * Moves toward `goal` along an A* path, one block per beat. Searches a little each tick.
+ * How far the head should lead the body, in degrees, toward a point further along the path.
+ * @param {Entity} e @param {number | undefined} yaw @param {V3 | undefined} look @param {V3} from
+ */
+function setLook(e, yaw, look, from) {
+  let lead = 0;
+  if (look && yaw !== undefined) {
+    const ly = yawToward(from, look);
+    if (ly !== undefined) {
+      lead = wrapYaw(ly - yaw);
+      if (lead > 75) lead = 75;
+      if (lead < -75) lead = -75;
+    }
+  }
+  e.setProperty("crew:look", lead);
+}
+/** Feet on a floor, head in air. A smoothed glide uses this so it never crosses a gap. @param {import("@minecraft/server").Dimension} dim @param {V3} pos */
+function feetOk(dim, pos) {
+  const c = floorV(pos);
+  return passable(dim, c) && passable(dim, up(c)) && !passable(dim, { x: c.x, y: c.y - 1, z: c.z });
+}
+
+/**
+ * Moves toward `goal` along an A* path. A clear stretch is one straight glide; a step up or a
+ * drop stays one block, over then down or up then over. Searches a little each tick.
  * Falls back to a reported shortcut (teleport) if no route exists.
  * `beside`: the goal is a chest or barrel to stand next to, never on top of.
  * `noShortcut`: if there's no way there on foot, give up ("failed") instead of teleporting.
@@ -1811,16 +1875,33 @@ function walkTo(rt, goal, reach, beside = false, noShortcut = false) {
   const w = rt.walk;
   const done = () => {
     closeDoors(rt, [floorV(e.location)]);
+    try { e.setProperty("crew:look", 0); } catch { /* head lead only */ }
     rt.walk = undefined;
     return /** @type {"arrived"} */ ("arrived");
   };
   if (w.glide) {
-    w.glide.t++;
-    const to = w.glide.to;
-    const flat = Math.abs(to.x - w.glide.from.x) + Math.abs(to.z - w.glide.from.z) > 0.01;
-    const t = w.glide.t / w.glide.n;
-    e.teleport(glideAt(w.glide, w.glide.last ? easeOut(t) : t), flat ? { facingLocation: { x: to.x + (to.x - w.glide.from.x), y: to.y + 0.5, z: to.z + (to.z - w.glide.from.z) } } : undefined);
-    if (w.glide.t >= w.glide.n) w.glide = undefined;
+    const g = w.glide;
+    g.t++;
+    const t = Math.min(1, g.t / g.n);
+    const pos = glideAt(g, g.last ? easeOut(t) : t);
+    // A level glide follows the straight line. If that line enters a block or leaves the floor
+    // (a chest that was clear when the path was planned, or a corner the samples missed), stop.
+    if (!g.mid && !feetOk(dim, pos)) {
+      w.glide = undefined;
+      w.path = undefined;
+      if (++w.replans > 3) return noShortcut ? (rt.walk = undefined, "failed") : blink(rt, goal);
+      return "moving";
+    }
+    const prev = e.location;
+    const cell = floorV(pos);
+    openDoor(rt, cell);
+    openDoor(rt, up(cell));
+    if (g.yawTo !== undefined) turnToward(rt, g.yawTo);
+    setLook(e, rt.yaw, g.look, pos);
+    e.teleport(pos, rt.yaw !== undefined ? { rotation: { x: 0, y: rt.yaw } } : undefined);
+    bumpWalk(e, prev, pos);
+    closeDoors(rt, [cell, g.dest]);
+    if (g.t >= g.n) w.glide = undefined;
     return "moving";
   }
   if (!w.path) {
@@ -1835,38 +1916,84 @@ function walkTo(rt, goal, reach, beside = false, noShortcut = false) {
       }
       return blink(rt, goal);
     }
-    w.path = w.search.path;
+    w.path = smoothPath(dim, floorV(e.location), w.search.path ?? []);
     w.search = undefined;
     w.idx = 0;
   }
   const path = /** @type {V3[]} */ (w.path);
   if (w.idx >= path.length) return done();
   const next = path[w.idx];
-  if (!passable(dim, next)) {
+  if (!passable(dim, next) || !passable(dim, up(next))) {
     // something changed (a block was placed); plan again
     w.path = undefined;
-    if (++w.replans > 3) return blink(rt, goal);
+    if (++w.replans > 3) return noShortcut ? (rt.walk = undefined, "failed") : blink(rt, goal);
     return "moving";
   }
   const cur = floorV(e.location);
-  // doors: shut the ones it opened and has walked past, then open any closed one it's stepping into
+  const straight = lineWalkable(dim, cur, next);
+  const flat = Math.max(Math.abs(next.x - cur.x), Math.abs(next.z - cur.z));
+  const dyCells = next.y - cur.y;
+  const oneStep = flat <= 1 && dyCells <= 1 && dyCells >= -3;
+  if (!straight && !oneStep) {
+    w.path = undefined;
+    if (++w.replans > 3) return noShortcut ? (rt.walk = undefined, "failed") : blink(rt, goal);
+    return "moving";
+  }
+  // doors: shut the ones it has walked past, then open a closed one it's stepping into
   closeDoors(rt, [cur, next]);
-  for (const c of [next, up(next)]) openDoor(rt, c);
-  const dy = next.y - cur.y;
+  if (oneStep) {
+    openDoor(rt, next);
+    openDoor(rt, up(next));
+  }
+  const from = e.location;
   const to = center(next);
   w.idx++;
   const last = w.idx >= path.length;
+  const after = path[w.idx];
+  const look = after
+    ? { x: after.x + 0.5, y: after.y + 1.5, z: after.z + 0.5 }
+    : { x: to.x + (to.x - from.x), y: to.y + 1.5, z: to.z + (to.z - from.z) };
+  const span = Math.max(1, Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z));
+  const dy = to.y - from.y;
+  const base = dy > 0.5 ? 9 : dy < -0.5 ? 5 + Math.min(3, -dy) : 7;
   // about a villager's walking pace; a little slower up a step and on the last step (to stop gently)
-  w.glide = { from: e.location, to, mid: glideMid(e.location, to), t: 0, n: Math.round(((dy > 0 ? 9 : dy < 0 ? 5 + -dy : 7) + (last ? 2 : 0)) * (rt.pace ?? 1)), last };
+  w.glide = {
+    from, to, mid: straight ? undefined : glideMid(from, to), t: 0,
+    n: Math.max(1, Math.round((base * span + (last ? 2 : 0)) * (rt.pace ?? 1))),
+    last, straight, dest: next, look, yawTo: yawToward(from, to),
+  };
   return "moving";
 }
 
-/** Opens a closed wooden door or fence gate at c, and remembers it so it gets closed again. @param {Runtime} rt @param {V3} c */
+/** Remember a door or gate so it gets shut once the worker is past. @param {Runtime} rt @param {V3} c */
+function rememberDoor(rt, c) {
+  const w = rt.walk;
+  if (!w) return;
+  if (w.opened?.some((p) => p.x === c.x && p.y === c.y && p.z === c.z)) return;
+  (w.opened ??= []).push({ x: c.x, y: c.y, z: c.z });
+}
+
+/**
+ * Opens a closed wooden door or fence gate at c. An already-open one is remembered too, so it
+ * gets shut once the worker is past. Iron is left alone. Trapdoors stay as they were.
+ * @param {Runtime} rt @param {V3} c
+ */
 function openDoor(rt, c) {
   const dim = rt.e.dimension;
   const b = dim.getBlock(c);
-  if (!b || !needsOpening(b) || !setOpen(b, true)) return;
-  (rt.walk.opened ??= []).push({ x: c.x, y: c.y, z: c.z });
+  if (!b) return;
+  if (isWoodPassage(b)) {
+    rememberDoor(rt, c);
+    if (!needsOpening(b) || !setOpen(b, true)) return;
+    try {
+      dim.playSound("random.door_open", c, { volume: 0.7 });
+    } catch {
+      /* cosmetic only */
+    }
+    return;
+  }
+  if (!needsOpening(b) || !setOpen(b, true)) return;
+  rememberDoor(rt, c);
   try {
     dim.playSound("random.door_open", c, { volume: 0.7 });
   } catch {
@@ -1875,9 +2002,9 @@ function openDoor(rt, c) {
 }
 
 /**
- * Closes the doors it opened on this walk, except any in the columns it's standing in or stepping
- * into (keep), so it never shuts a door on itself. Doors someone else opened are left alone.
- * @param {Runtime} rt @param {V3[] | undefined} keep
+ * Closes wooden doors and fence gates it has walked through, open or not, except any in the
+ * columns it's standing in or stepping into (keep). A double door's other leaf shuts too.
+ * Iron doors are never in the list. @param {Runtime} rt @param {V3[] | undefined} keep
  */
 function closeDoors(rt, keep) {
   const w = rt.walk;
@@ -1886,13 +2013,25 @@ function closeDoors(rt, keep) {
   /** @type {V3[]} */
   const still = [];
   let shut = false;
+  const inKeep = (/** @type {V3} */ p) => !!keep?.some((k) => k.x === p.x && k.z === p.z);
+  const seen = new Set();
   for (const p of w.opened) {
-    if (keep?.some((k) => k.x === p.x && k.z === p.z)) {
+    const pk = `${p.x},${p.y},${p.z}`;
+    if (seen.has(pk)) continue;
+    seen.add(pk);
+    if (inKeep(p)) {
       still.push(p);
       continue;
     }
-    const b = dim.getBlock(p);
-    if (b && setOpen(b, false)) shut = true;
+    const targets = [p, ...passageMates(dim, p)];
+    for (const t of targets) {
+      if (inKeep(t)) {
+        still.push(t);
+        continue;
+      }
+      const b = dim.getBlock(t);
+      if (b && setOpen(b, false)) shut = true;
+    }
   }
   w.opened = still;
   if (shut) {

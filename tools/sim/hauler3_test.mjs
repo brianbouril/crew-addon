@@ -164,6 +164,9 @@ check("round 2 while round 1 runs", dispatch(by, { worker: "Fixer", job: "haul_n
 const secondId = jobOf(H)?.id;
 check("it's a new round", !!firstId && !!secondId && firstId !== secondId, [firstId, secondId]);
 check("the old one isn't kept to pick up later", H.getDynamicProperty("crew:paused") === undefined);
+// Morning is already done today, so an idle moment after this round doesn't start another one.
+setJSON(H, "crew:rounds", ["morning", "midday", "evening"]);
+H.setDynamicProperty("crew:roundsDay", 5);
 runUntil(() => !jobOf(H), 20000);
 run(100);
 check("and isn't picked back up", !jobOf(H) && events("job_resumed", "Fixer").length === 0);
