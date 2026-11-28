@@ -46,6 +46,7 @@ const steps = [
   ["woodcutter and farmer", ["plots_test.mjs"]],
   ["digger earthworks", ["earthworks_test.mjs"]],
   ["sifter", ["sifter_test.mjs"]],
+  ["smith", ["smith_test.mjs"]],
   ["dev mode", ["devmode_test.mjs"]],
   ["main.js loads", ["-e", 'import("./scripts/main.js").then(() => console.log("ok"))']],
   // A test written before its feature (test-writer subagent) goes in with { todo: true }: it runs,
