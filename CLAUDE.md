@@ -41,7 +41,7 @@ or decides block logic; it only picks jobs and fills parameters.
      and signed off (no open gaps);
    - the scenario tests named in the spec pass on staging (once staging exists, see FACTORY_PLAN);
    - `CHANGELOG.md` and `docs/QA.md` are updated on the same branch (rule 6).
-   Brian approves the weekly release, not each branch.
+   Brian approves the weekly release. He does not review every branch. On 2026-11-29 he said the Worker may squash-merge a `feat(pack):` or `fix(pack):` pull request only when he explicitly asks in chat for that pull request, or a named set, CI is green, and the bar above is met. It never merges on its own, and it follows any merge order he states (`knowledge/agents/worker-agent.md`).
 4. **Never change pack UUIDs or the `crew:` namespace.** Old saves lose their workers. The UUIDs
    are fixed forever:
    - BP header `45c91f8b-1a45-49e5-b41a-0c8206b5596c`, BP data module `b8a8b639-58e4-449f-8a1d-d0a9754b47d5`,

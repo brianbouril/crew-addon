@@ -49,7 +49,7 @@ The prefix is the commit subject and the pull request title. One concern per pul
 | Curator edits to `knowledge/agents/*.md` | `meta/agents-<topic>` | `meta(agents):` |
 | Friction Observer entries in `EVALUATION-NOTES.md` | `docs/eval-<topic>` | `docs(eval):` |
 
-Game work still follows `CLAUDE.md` rules 2 and 3 before merge: mock tests pass (`node tools/sim/run.mjs`), the reviewer has checked the spec, `CHANGELOG.md` and `docs/QA.md` are updated, and an unfinished feature does not land on `main`. Rules 4, 5, 6, 7, and 11 still apply on the branch: never change pack UUIDs or the `crew:` namespace, add a mock for every new Script API call, update the guide when players will see the change (`guide_pages.js`, then `node tools/make_guide.mjs`), stay on `@minecraft/server` 2.2.0 and `@minecraft/server-ui` 2.0.0, and commit no personal information.
+Game work still follows `CLAUDE.md` rules 2 and 3 before merge: mock tests pass (`node tools/sim/run.mjs`), the reviewer has checked the spec, `CHANGELOG.md` and `docs/QA.md` are updated, and an unfinished feature does not land on `main`. The Worker squash-merges a pack pull request only when Brian explicitly asks in chat, CI is green, and that bar is met (`knowledge/agents/worker-agent.md`). It never merges on its own. Rules 4, 5, 6, 7, and 11 still apply on the branch: never change pack UUIDs or the `crew:` namespace, add a mock for every new Script API call, update the guide when players will see the change (`guide_pages.js`, then `node tools/make_guide.mjs`), stay on `@minecraft/server` 2.2.0 and `@minecraft/server-ui` 2.0.0, and commit no personal information.
 
 ## 4. Roles
 
