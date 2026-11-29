@@ -44,6 +44,7 @@ const steps = [
   ["hauler (schedule, ticking area, reload, depot full, night and energy)", ["hauler2_test.mjs"]],
   ["hauler (review fixes: own chests only, no block removed, sorting, tidying, days, work area)", ["hauler3_test.mjs"]],
   ["woodcutter and farmer", ["plots_test.mjs"]],
+  ["digger earthworks", ["earthworks_test.mjs"]],
   ["sifter", ["sifter_test.mjs"]],
   ["dev mode", ["devmode_test.mjs"]],
   ["main.js loads", ["-e", 'import("./scripts/main.js").then(() => console.log("ok"))']],

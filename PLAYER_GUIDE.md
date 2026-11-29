@@ -7,20 +7,21 @@ or pick "How workers work" in any worker's menu.
 2. [Talk to your worker](#talk-to-your-worker)
 3. [The Survey Stake (your remote)](#the-survey-stake-your-remote)
 4. [Quarry](#quarry)
-5. [Forests and fields](#forests-and-fields)
-6. [Prospecting](#prospecting)
-7. [Tools and tough blocks](#tools-and-tough-blocks)
-8. [Torches](#torches)
-9. [Getting your stuff](#getting-your-stuff)
-10. [Home, sleep and energy](#home-sleep-and-energy)
-11. [Your settlement](#your-settlement)
-12. [Haulers](#haulers)
-13. [Stop and continue](#stop-and-continue)
-14. [Sharing and good manners](#sharing-and-good-manners)
-15. [The Sifter](#the-sifter)
-16. [Dev mode](#dev-mode)
-17. [Commands](#commands)
-18. [Tips](#tips)
+5. [Earthworks](#earthworks)
+6. [Forests and fields](#forests-and-fields)
+7. [Prospecting](#prospecting)
+8. [Tools and tough blocks](#tools-and-tough-blocks)
+9. [Torches](#torches)
+10. [Getting your stuff](#getting-your-stuff)
+11. [Home, sleep and energy](#home-sleep-and-energy)
+12. [Your settlement](#your-settlement)
+13. [Haulers](#haulers)
+14. [Stop and continue](#stop-and-continue)
+15. [Sharing and good manners](#sharing-and-good-manners)
+16. [The Sifter](#the-sifter)
+17. [Dev mode](#dev-mode)
+18. [Commands](#commands)
+19. [Tips](#tips)
 
 ## Build a worker
 
@@ -31,7 +32,7 @@ or pick "How workers work" in any worker's menu.
 The barrel and pumpkin turn into a little worker in a hard hat. It's yours: you're its owner.
 
 The **first tool you put in the barrel decides its job**:
-- a **shovel** makes a **Digger**: it digs quarries. Give it pickaxes too, for stone.
+- a **shovel** makes a **Digger**: it digs quarries and shapes the ground (see Earthworks). Give it pickaxes too, for stone.
 - a **pickaxe** makes a **Miner**: it prospects for ore, around its home or from a spot you stake.
 - an **axe** makes a **Woodcutter**: it keeps a forest (see Forests and fields).
 - a **hoe** makes a **Farmer**: it keeps a field (see Forests and fields).
@@ -50,7 +51,7 @@ Its name tag shows its name, its job and its best tool.
 - **Tap it holding torches** to give it torches.
 - **Tap it holding the Survey Stake** to link the stake to it, so you can give it orders from anywhere.
 
-The menu has its jobs (a Digger's: Quarry, a Miner's: Prospect), Come here, Stop, Continue, Drop off, Take what it carries, Home (its bed and chest), and Tools (see how worn each tool is).
+The menu has its jobs (a Digger's: Quarry and Earthworks, a Miner's: Prospect), Come here, Stop, Continue, Drop off, Take what it carries, Home (its bed and chest), and Tools (see how worn each tool is).
 
 Owners also get: Name, Role, Who can give orders, and Dismiss.
 
@@ -67,7 +68,7 @@ Get one: pick **Get a Survey Stake** in a worker's menu, type **/crew:stake**, o
 
 Plan a dig
 1. **Face the way you want to dig** and tap the ground block where it should start.
-2. Pick **Plan a quarry**, **Plan a forest** or **Plan a field** and set the size with the sliders. **Clear above** also takes off the hill or trees on top of a quarry. A Miner: the tap plans a **mine** (name and quota are on the next tap).
+2. Pick **Plan a quarry**, **Plan a forest**, **Plan a field**, **Level this ground**, **Dig a trench or moat** or **Lay a path**, and set the size with the sliders. **Clear above** also takes off the hill or trees on top of a quarry. A Miner: the tap plans a **mine** (name and quota are on the next tap). Earthworks is on its own page.
 3. A **white outline** shows the plan while you hold the stake (flames point forward).
 4. Tap with the stake again (any block, or the air) and pick **Confirm**. The outline turns green.
 5. **Start it with** the linked worker right there, or later from its orders. A quarry asks where it drops off and what to bring back. A mine uses a chest at the entrance.
@@ -89,6 +90,27 @@ It leaves a **staircase in the wall** spiralling down, so you and the worker can
 Otherwise it only digs inside the box. The one exception: if a block is in its way at head height just above the box, it clears it.
 
 Up to 128 blocks on each side.
+
+Shaping the surface (a flat pad, a trench, a path) is **Earthworks**, not a quarry. The quarry is still the pit with the stair.
+
+## Earthworks
+
+A **Digger's** other jobs. Stake the ground the way you stake a quarry, then pick one group:
+- **Level this ground**: Flatten, Fill holes, Clear a build site, or Terrace a hillside.
+- **Dig a trench or moat**.
+- **Lay a path**.
+
+The block you tap is the height you are standing on. A slider can shift a flatten, fill, clear or terrace by up to 16, and it shows the Y. A trench or moat uses that block as the top and a depth slider for how far down.
+
+**Flatten** cuts the high ground and fills the holes so the patch is one level. **Fill holes** only fills. **Clear a build site** also takes off plants and trees inside the box. **Terrace** cuts the hill into level pads that step down the way you are facing.
+
+It uses the dirt and stone it just dug, then what it is already carrying, then the chest you marked. If that is still not enough it stops and asks. Put dirt or stone in that chest and pick Continue.
+
+It only reshapes natural ground. A house, a chest or a farm in the patch is left alone, including the ground under it, and it tells you. Water and lava stay. A moat is dug dry: you flood it. The trench and the moat get a small ramp at the start.
+
+A **path** is a line. Tap the start, set the width, tap the end. More taps add turns, up to 8 points. On grass and dirt it uses a shovel to make a dirt path. On stone it lays gravel or cobble it is carrying. It follows the ground, one step at a time. A path does not need a chest unless the ground is not grass.
+
+From the Digger's menu pick **Earthworks**, or use **/crew:flatten**, **/crew:fill**, **/crew:clearsite**, **/crew:trench**, **/crew:moat**, **/crew:terrace** and **/crew:path**.
 
 ## Forests and fields
 
@@ -249,6 +271,7 @@ While it is on, the worker limit is lifted for the world. Skip to morning or nig
 - **/crew:continue <worker>**: pick its dig, forest, field, sifting, or a Hauler's round back up
 - **/crew:forest <worker> <from> <to> [deposit]**: a Woodcutter keeps that forest
 - **/crew:field <worker> <from> <to> [deposit]**: a Farmer keeps that field
+- **/crew:flatten**, **/crew:fill**, **/crew:clearsite**, **/crew:trench**, **/crew:moat**, **/crew:terrace**: a Digger shapes that ground. **/crew:path** lays a path (two corners, or the one you staked)
 - **/crew:round <worker>**: a Hauler does a round now
 - **/crew:haul <worker> <from> <to> [items]**: a Hauler moves things from one chest to another
 - **/crew:sift <worker>**: set a Sifter working at the sieve you are looking at

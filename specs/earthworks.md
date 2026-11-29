@@ -1,6 +1,6 @@
 # Spec: Digger earthworks
 
-Owner: Brian · Status: **ready** · Branch: `feat/earthworks`
+Owner: Brian · Status: **building** · Branch: `feat/earthworks`
 
 <!-- Drafted 2026-11-28 from docs/PLAN.md "Later: Digger earthworks" and "v0.5 Two digging
 roles", CLAUDE.md decisions 5, 9, 11, 14, 16, 18, 22, 26, 32, the quarry / Clear above /

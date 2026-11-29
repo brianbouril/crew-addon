@@ -3,7 +3,8 @@
 // Everyone else sees status only.
 import { CommandPermissionLevel, world } from "@minecraft/server";
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
-import { KEEP, PLOT_MAX, QUOTA_ORES } from "./catalog.js";
+import { KEEP, PLOT_MAX, QUOTA_ORES, roleRefusal } from "./catalog.js";
+import { isEarth } from "./earthworks.js";
 import { SETTLEMENT_ORDERS, dispatch, orderSettlement } from "./orders.js";
 import { depthLabel, getPlan, giveStake, hasStake, planOrder, planText, updatePlan } from "./marker.js";
 import { countItem, isResting, isWorking, pausedJob, statusText, stopJob, wakeUp } from "./runner.js";
@@ -46,7 +47,7 @@ async function menu(p, title, body, buttons) {
 
 /** What each role does, shown after its name in the menu. @type {Record<string, string>} */
 const ROLE_JOBS = {
-  Digger: " (quarries)",
+  Digger: " (quarries and earthworks)",
   Miner: " (prospects for ore)",
   Woodcutter: " (keeps a forest)",
   Farmer: " (keeps a field)",
@@ -69,7 +70,8 @@ export async function openMenu(p, e) {
   const resting = isResting(e);
   if (resting) b.push(["Wake up", () => tell(p, wakeUp(e) ? `${m.name} is getting up.` : `${m.name} is already up.`)]);
   const paused = pausedJob(e);
-  const digging = /quarry|branch_mine|prospect|round/.test(String(getJSON(e, "crew:job", undefined)?.type));
+  const jobType = String(getJSON(e, "crew:job", undefined)?.type ?? "");
+  const digging = /quarry|branch_mine|prospect|round/.test(jobType) || isEarth(jobType);
   if (paused && !digging) {
     b.push([`Continue the ${paused.name}${paused.pct == null ? "" : ` (${paused.pct}% done)`}`, () => say(p, dispatch(by, { worker: m.name, job: "resume", params: {} }))]);
   } else if (pausedSieve(e) && !linkedSieve(e)) {
@@ -86,6 +88,7 @@ export async function openMenu(p, e) {
   // decision 32: each role offers only its own jobs. The Miner's (prospecting) come in v0.6.
   if (roleOf(e) === "Digger") {
     b.push(["Quarry", () => digForm(p, by, e, "quarry")]);
+    b.push(["Earthworks", () => earthMenu(p, by, e)]);
     if (!hasStake(p)) b.push(["Get a Survey Stake", () => tell(p, giveStake(p))]);
   }
   if (roleOf(e) === "Miner") {
@@ -298,8 +301,23 @@ export async function prospectForm(p, by, e) {
   say(p, dispatch(by, { worker: m.name, job: "prospect", params }));
 }
 
-/** @param {Player} p @param {Commander} by @param {Entity} e @param {"quarry"|"branch"|"forest"|"field"} mode */
+const EARTH_WORD = { flatten: "flatten", fill: "fill holes", clear_site: "clear a build site", trench: "trench", moat: "moat", terrace: "terrace", path: "lay a path" };
+
+/** Kind picker for the Digger's earthworks jobs. @param {Player} p @param {Commander} by @param {Entity} e */
+async function earthMenu(p, by, e) {
+  const m = meta(e);
+  const f = new ActionFormData().title(`${m.name}: earthworks`)
+    .body("Use the Survey Stake to mark the ground first (Level this ground, Dig a trench or moat, or Lay a path), then start it here.")
+    .button("Flatten").button("Fill holes").button("Clear a build site").button("Terrace a hillside").button("Trench").button("Moat").button("Lay a path").button("Cancel");
+  const r = await show(p, f);
+  const modes = ["flatten", "fill", "clear_site", "terrace", "trench", "moat", "path"];
+  if (r?.selection === undefined || r.selection > 6) return;
+  return digForm(p, by, e, modes[r.selection]);
+}
+
+/** @param {Player} p @param {Commander} by @param {Entity} e @param {"quarry"|"branch"|"forest"|"field"|"flatten"|"fill"|"clear_site"|"trench"|"moat"|"terrace"|"path"} mode */
 export async function digForm(p, by, e, mode) {
+  if (isEarth(mode)) return earthStart(p, by, e, mode);
   const m = meta(e);
   const plan = getPlan(p);
   const label = mode === "quarry" ? "quarry" : mode === "forest" ? "forest" : mode === "field" ? "field" : "branch mine";
@@ -354,6 +372,36 @@ export async function digForm(p, by, e, mode) {
   const res = dispatch(by, { worker: m.name, job: o.job, params: { ...o.params, deposit: deps[Number(tail[0])].value, keep: KEEP[Number(tail[1])] } });
   say(p, res);
   if (res.ok) tell(p, `Plan: ${planText(now)}`);
+}
+
+/** Start a confirmed earthworks plan. A path may skip the deposit chest. @param {Player} p @param {Commander} by @param {Entity} e @param {string} mode */
+async function earthStart(p, by, e, mode) {
+  const m = meta(e);
+  if (roleOf(e) !== "Digger") return tell(p, roleRefusal(m.name, roleOf(e), mode));
+  const word = EARTH_WORD[/** @type {keyof typeof EARTH_WORD} */ (mode)] ?? mode;
+  const plan = getPlan(p);
+  if (!plan || plan.mode !== mode || !plan.confirmed) {
+    const how = mode === "path" ? "Lay a path" : mode === "trench" || mode === "moat" ? "Dig a trench or moat" : "Level this ground";
+    return menu(p, `${m.name}: ${word}`, `No ${word} planned yet. With a Survey Stake, tap the ground, pick ${how}, set the size, check the outline, and confirm.`, hasStake(p) ? [["OK", () => {}]] : [["Give me a Survey Stake", () => tell(p, giveStake(p))], ["OK", () => {}]]);
+  }
+  if (mode === "path" && (plan.points ?? []).length < 2) return tell(p, "A path needs two points. A one-point plan can't be confirmed.");
+  if (plan.dim !== e.dimension.id) return menu(p, m.name, `Your plan is in another dimension from ${m.name}.`, [["OK", () => {}]]);
+  const deps = depositChoices(p, by, e.dimension.id);
+  if (mode !== "path" && !deps.length) return menu(p, m.name, "Where should it drop things off? Use the Survey Stake on a chest or barrel, or save one with /crew:setplace \"name\".", [["OK", () => {}]]);
+  const f = new ModalFormData().title(`${m.name}: ${word}`);
+  if (mode === "path") f.dropdown("Drop off at", ["No chest (grass and dirt only)", ...deps.map((d) => d.label)]);
+  else f.dropdown("Drop off at", deps.map((d) => d.label));
+  f.dropdown("Bring back", KEEP_LABELS, { defaultValueIndex: 0 }).submitButton("Start");
+  const r = await show(p, f);
+  if (!r?.formValues) return;
+  const o = planOrder(/** @type {import("./marker.js").Plan} */ (plan));
+  /** @type {Record<string, any>} */
+  const params = { ...o.params, keep: KEEP[Number(r.formValues[1])] };
+  if (mode === "path") {
+    const i = Number(r.formValues[0]);
+    if (i > 0) params.deposit = deps[i - 1].value;
+  } else params.deposit = deps[Number(r.formValues[0])].value;
+  say(p, dispatch(by, { worker: m.name, job: o.job, params }));
 }
 
 /**

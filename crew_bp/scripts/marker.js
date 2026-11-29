@@ -7,6 +7,7 @@ import { ItemStack, system, world } from "@minecraft/server";
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import { CLAIM_RADIUS, DEFAULTS, MAX_SIDE, MAX_TRUNK_WIDTH, PLOT_HEIGHT, PLOT_MAX, QUOTA_ORES } from "./catalog.js";
 import { arrow, branchGeom, facingFromYaw, outline, quarryGeom } from "./plans.js";
+import { EARTH_SIDE, PATH_LEN_MAX, PATH_POINTS_MAX, STEP_MAX, TARGET_SHIFT, TERRACE_RUN_MAX, TRENCH_DEPTH_MAX, TRENCH_WIDTH_MAX, earthOutline, isEarth, routeCells, terracePads } from "./earthworks.js";
 import { CLEAR_ABOVE_MAX, layersAbove } from "./blocks.js";
 import { dist, fmt, getJSON, sameV, setJSON, tell } from "./util.js";
 import { show } from "./forms.js";
@@ -25,9 +26,10 @@ export const STAKE = "crew:survey_stake";
 
 /**
  * @typedef {{x:number,y:number,z:number}} V3
- * @typedef {{mode: "quarry"|"branch"|"prospect"|"forest"|"field", dim: string, anchor: V3, facing: string, confirmed: boolean,
+ * @typedef {{mode: "quarry"|"branch"|"prospect"|"forest"|"field"|"flatten"|"fill"|"clear_site"|"trench"|"moat"|"terrace"|"path", dim: string, anchor: V3, facing: string, confirmed: boolean,
  *   length: number, width: number, depth: number, trunk: number, trunkWidth?: number, branch: number, spacing: number, targetY: number,
- *   clearAbove?: boolean, above?: number, aboveTooHigh?: boolean, mineName?: string, quotaOre?: string, quota?: number, range?: number}} Plan
+ *   clearAbove?: boolean, above?: number, aboveTooHigh?: boolean, mineName?: string, quotaOre?: string, quota?: number, range?: number,
+ *   step?: number, terraceDepth?: number, channel?: number, points?: V3[]}} Plan
  */
 
 /**
@@ -37,7 +39,7 @@ export const STAKE = "crew:survey_stake";
  */
 export const getPlan = (p) => {
   const plan = getJSON(p, "crew:plan", undefined);
-  return plan?.mode === "quarry" || plan?.mode === "prospect" || plan?.mode === "forest" || plan?.mode === "field" ? plan : undefined;
+  return plan?.mode === "quarry" || plan?.mode === "prospect" || plan?.mode === "forest" || plan?.mode === "field" || isEarth(plan?.mode) ? plan : undefined;
 };
 /** @param {import("@minecraft/server").Player} p @param {Plan | undefined} plan */
 const savePlan = (p, plan) => setJSON(p, "crew:plan", plan && measureAbove(plan));
@@ -78,6 +80,19 @@ export function planText(plan) {
     const name = plan.mode === "forest" ? "Forest" : "Field";
     return `${name} ${plan.length} forward x ${plan.width} to the right from the corner at ${fmt(plan.anchor)}, heading ${plan.facing}. It works up to ${PLOT_HEIGHT} blocks above that ground, and it keeps going day after day.`;
   }
+  if (plan.mode === "path") {
+    const n = plan.points?.length ?? 1;
+    const len = n >= 2 ? routeCells(plan.points ?? []).length : 0;
+    return `Path ${plan.width ?? 3} wide, ${n} point${n === 1 ? "" : "s"}${len ? `, ${len} blocks along the ground` : ""}, starting at ${fmt(plan.anchor)}. On grass and dirt the Digger shovels a dirt path. It follows the ground.`;
+  }
+  if (plan.mode === "flatten" || plan.mode === "fill" || plan.mode === "clear_site") {
+    const name = plan.mode === "flatten" ? "Flatten" : plan.mode === "fill" ? "Fill holes" : "Clear a build site";
+    const y = plan.targetY ?? plan.anchor.y;
+    return `${name}: ${plan.length} forward x ${plan.width} to the right from ${fmt(plan.anchor)}, heading ${plan.facing}, at Y ${y}. Houses and farms in the way are left alone.`;
+  }
+  if (plan.mode === "trench") return `Trench ${plan.length} forward x ${plan.width} wide x ${plan.depth} deep from ${fmt(plan.anchor)}, heading ${plan.facing}. A ramp at the start, no spiral stair.`;
+  if (plan.mode === "moat") return `Dry moat ${plan.length} x ${plan.width}, channel ${plan.channel ?? 3} wide and ${plan.depth} deep, from ${fmt(plan.anchor)}. The island stays. It does not place water.`;
+  if (plan.mode === "terrace") return `Terrace ${plan.length} forward x ${plan.width} wide from ${fmt(plan.anchor)}, heading ${plan.facing}. First pad at Y ${plan.targetY ?? plan.anchor.y}, then down ${plan.step ?? 2} every ${plan.terraceDepth ?? 4} blocks (${terracePads(plan.length, plan.terraceDepth ?? 4)} pads).`;
   const g = branchGeom(plan.anchor, plan.facing, { ...plan, width: plan.trunkWidth ?? DEFAULTS.width });
   return `Branch mine from ${fmt(plan.anchor)} heading ${plan.facing}: ${g.n > 0 ? `stairs down to Y ${plan.targetY}, ` : ""}a ${plan.trunk}-block trunk ${g.w} wide, ${g.branchAt.length * 2} branches ${plan.branch} long with ${plan.spacing} solid blocks between.`;
 }
@@ -103,6 +118,20 @@ export function planOrder(plan) {
     const y = plan.anchor.y;
     return { job: plan.mode, params: { from: { x: g.min.x, y, z: g.min.z }, to: { x: g.max.x, y, z: g.max.z } } };
   }
+  if (isEarth(plan.mode) && plan.mode !== "path") {
+    const g = quarryGeom(plan.anchor, plan.facing, plan.length, plan.width, 1);
+    /** @type {Record<string, any>} */
+    const params = { from: { x: g.min.x, y: plan.anchor.y, z: g.min.z }, to: { x: g.max.x, y: plan.anchor.y, z: g.max.z }, facing: plan.facing };
+    if (plan.mode === "flatten" || plan.mode === "fill" || plan.mode === "clear_site" || plan.mode === "terrace") params.target_y = plan.targetY ?? plan.anchor.y;
+    if (plan.mode === "trench" || plan.mode === "moat") params.depth = plan.depth ?? 3;
+    if (plan.mode === "moat") params.channel = plan.channel ?? 3;
+    if (plan.mode === "terrace") {
+      params.step = plan.step ?? 2;
+      params.terrace_depth = plan.terraceDepth ?? 4;
+    }
+    return { job: plan.mode, params };
+  }
+  if (plan.mode === "path") return { job: "path", params: { points: plan.points ?? [plan.anchor], width: plan.width ?? 3 } };
   return { job: "branch_mine", params: { start: plan.anchor, facing: plan.facing, target_y: plan.targetY, trunk_length: plan.trunk, trunk_width: plan.trunkWidth ?? DEFAULTS.width, branch_length: plan.branch, spacing: plan.spacing } };
 }
 
@@ -219,6 +248,7 @@ export async function stakeTap(p, block) {
   const depot = getDepotPlan(p);
   if (depot && depot.dim === block.dimension.id) return depotActions(p);
   const plan = getPlan(p);
+  if (plan?.mode === "path" && !plan.confirmed && plan.dim === block.dimension.id && !sameV(plan.anchor, block.location)) return addPathPoint(p, block);
   // with an unconfirmed plan, any tap opens it (no need to find the exact start block again);
   // a confirmed plan opens from its start block, or offers to plan a new dig elsewhere
   if (plan && plan.dim === block.dimension.id && (!plan.confirmed || sameV(plan.anchor, block.location))) return planActions(p, block);
@@ -259,18 +289,44 @@ async function newPlan(p, block, plan) {
   const next = { ...base, dim: block.dimension.id, anchor: { ...block.location }, facing, confirmed: false };
   if (next.targetY > next.anchor.y + 1) next.targetY = next.anchor.y + 1;
   const f = new ActionFormData().title("Plan here")
-    .body(`Start: the block at ${fmt(block.location)}, heading ${facing} (the way you're facing).\n\nA quarry digs forward and to your right. A forest or a field keeps working that ground, up to ${PLOT_HEIGHT} blocks above it.`)
-    .button("Plan a quarry").button("Plan a forest").button("Plan a field").button("Cancel").button("Put the stake away");
+    .body(`Start: the block at ${fmt(block.location)}, heading ${facing} (the way you're facing).\n\nA quarry digs forward and to your right. Level this ground, a trench, a moat or a path is a Digger's other work. A forest or a field keeps working that ground, up to ${PLOT_HEIGHT} blocks above it.`)
+    .button("Plan a quarry").button("Plan a forest").button("Plan a field")
+    .button("Level this ground").button("Dig a trench or moat").button("Lay a path")
+    .button("Cancel").button("Put the stake away");
   const s = settlementOf({ id: p.id, name: p.name });
   if (s) f.button(`Make a depot here (${s.name}'s Haulers sort everything into it)`);
   const r = await show(p, f);
-  if (r?.selection === 4) return putAway(p);
-  if (r?.selection === 5 && s) return newDepot(p, block, facing);
-  if (r?.selection === undefined || r.selection > 2) return;
-  next.mode = /** @type {Plan["mode"]} */ (["quarry", "forest", "field"][r.selection]);
-  if (next.mode !== "quarry") {
-    next.length = clamp(next.length || 8, 1, PLOT_MAX);
-    next.width = clamp(next.width || 8, 1, PLOT_MAX);
+  if (r?.selection === 7) return putAway(p);
+  if (r?.selection === 8 && s) return newDepot(p, block, facing);
+  if (r?.selection === undefined || r.selection === 6) return;
+  if (r.selection === 3) {
+    const pick = await show(p, new ActionFormData().title("Level this ground").body("The block you tapped is the height. A slider can shift it by up to 16.").button("Flatten").button("Fill holes").button("Clear a build site").button("Terrace a hillside").button("Cancel"));
+    if (pick?.selection === undefined || pick.selection > 3) return;
+    next.mode = /** @type {Plan["mode"]} */ (["flatten", "fill", "clear_site", "terrace"][pick.selection]);
+    next.length = clamp(next.length || 16, 1, EARTH_SIDE);
+    next.width = clamp(next.width || 16, 1, EARTH_SIDE);
+    next.targetY = next.anchor.y;
+    next.step = next.step || 2;
+    next.terraceDepth = next.terraceDepth || 4;
+  } else if (r.selection === 4) {
+    const pick = await show(p, new ActionFormData().title("Dig a trench or moat").body("The ditch is left dry. A small ramp at the start lets you walk in.").button("Trench").button("Moat").button("Cancel"));
+    if (pick?.selection === undefined || pick.selection > 1) return;
+    next.mode = pick.selection === 0 ? "trench" : "moat";
+    next.length = 16;
+    next.width = pick.selection === 0 ? 3 : 16;
+    next.depth = 3;
+    next.channel = 3;
+  } else if (r.selection === 5) {
+    next.mode = "path";
+    next.width = next.width && next.width <= 5 ? next.width : 3;
+    next.points = [next.anchor];
+    next.targetY = next.anchor.y;
+  } else {
+    next.mode = /** @type {Plan["mode"]} */ (["quarry", "forest", "field"][r.selection]);
+    if (next.mode !== "quarry") {
+      next.length = clamp(next.length || 8, 1, PLOT_MAX);
+      next.width = clamp(next.width || 8, 1, PLOT_MAX);
+    }
   }
   if (!(await sizeForm(p, next))) return;
   savePlan(p, next);
@@ -345,9 +401,25 @@ export function putAway(p) {
  * Tapped on a block other than its start, it also offers to plan a new dig there.
  * @param {import("@minecraft/server").Player} p @param {import("@minecraft/server").Block} [tapped]
  */
+/** The next ground tap extends an unconfirmed path, up to 8 points and 64 blocks. @param {import("@minecraft/server").Player} p @param {import("@minecraft/server").Block} block */
+async function addPathPoint(p, block) {
+  const plan = getPlan(p);
+  if (!plan || plan.mode !== "path") return;
+  const points = [...(plan.points ?? [plan.anchor])];
+  const at = { x: block.location.x, y: block.location.y, z: block.location.z };
+  if (points.length >= PATH_POINTS_MAX) return tell(p, `§cA path can have at most ${PATH_POINTS_MAX} points.`);
+  const next = [...points, at];
+  const len = routeCells(next).length;
+  if (len > PATH_LEN_MAX) return tell(p, `§cThat path would be ${len} blocks long. A path can be at most ${PATH_LEN_MAX}.`);
+  savePlan(p, { ...plan, points: next, confirmed: false });
+  tell(p, `Point ${next.length} added at ${fmt(at)} (${len} blocks so far). Confirm when the line looks right, or tap another point.`);
+  return planActions(p);
+}
+
 async function planActions(p, tapped) {
   const plan = getPlan(p);
   if (!plan) return;
+  if (plan.mode === "path") return pathActions(p, plan);
   const facing = facingFromYaw(p.getRotation().y);
   const elsewhere = tapped && !sameV(plan.anchor, tapped.location) ? tapped : undefined;
   const f = new ActionFormData().title(plan.confirmed ? "Plan (confirmed)" : "Plan (not confirmed yet)").body(planText(plan))
@@ -386,10 +458,14 @@ async function planActions(p, tapped) {
       }
       if (e) {
         const m = meta(e);
-        const go = await show(p, new ActionFormData().title("Plan confirmed").body(`Start this quarry with ${m.name} now?`).button(`Start it with ${m.name}`).button("Not yet"));
+        const label = isEarth(plan.mode) ? "Earthworks" : plan.mode === "forest" ? "Forest" : plan.mode === "field" ? "Field" : "Quarry";
+        const go = await show(p, new ActionFormData().title("Plan confirmed").body(`Start this with ${m.name} now?`).button(`Start it with ${m.name}`).button("Not yet"));
         if (go?.selection === 0) return digForm(p, whoIs(p), e, plan.mode);
+        tell(p, `Plan confirmed. Tap the air with the stake for ${m.name}'s orders, then pick ${label}.`);
+        return;
       }
-      tell(p, `Plan confirmed. ${e ? `Tap the air with the stake for ${meta(e).name}'s orders` : "Crouch and use a Digger"}, then pick Quarry.`);
+      const label = isEarth(plan.mode) ? "Earthworks" : plan.mode === "forest" ? "Forest" : plan.mode === "field" ? "Field" : "Quarry";
+      tell(p, `Plan confirmed. Crouch and use a ${need}, then pick ${label}.`);
       return;
     }
     case 1:
@@ -410,6 +486,36 @@ async function planActions(p, tapped) {
   tell(p, `${planText(getPlan(p) ?? next)}\nCheck the outline, then tap with the stake again to confirm.`);
 }
 
+/** Path plan menu: confirm needs two points. @param {import("@minecraft/server").Player} p @param {Plan} plan */
+async function pathActions(p, plan) {
+  const n = plan.points?.length ?? 1;
+  const f = new ActionFormData().title(plan.confirmed ? "Path (confirmed)" : "Path").body(planText(plan))
+    .button("Confirm").button("Add another point").button("Change the width").button("Cancel").button("Put the stake away");
+  const r = await show(p, f);
+  if (!r || r.selection === undefined) return;
+  if (r.selection === 4) return putAway(p);
+  if (r.selection === 3) {
+    savePlan(p, undefined);
+    tell(p, "Path plan cancelled.");
+    return;
+  }
+  if (r.selection === 1) return tell(p, "Tap the next point on the ground with the stake.");
+  if (r.selection === 2) {
+    const next = { ...plan, confirmed: false };
+    if (!(await sizeForm(p, next))) return;
+    savePlan(p, next);
+    return tell(p, planText(getPlan(p) ?? next));
+  }
+  if (n < 2) return tell(p, "A path needs two points. Tap the ground where it should finish. A one-point plan can't be confirmed.");
+  savePlan(p, { ...plan, confirmed: true });
+  const e = linkedWorker(p);
+  if (e && roleOf(e) !== "Digger") return tell(p, `Plan confirmed. ${roleRefusal(meta(e).name, roleOf(e), "path")}`);
+  if (!e) return tell(p, "Plan confirmed. Link a Digger with the stake, then confirm again to start it, or pick Earthworks in its menu.");
+  const m = meta(e);
+  const go = await show(p, new ActionFormData().title("Path confirmed").body(`Lay this path with ${m.name} now?`).button(`Start it with ${m.name}`).button("Not yet"));
+  if (go?.selection === 0) return digForm(p, whoIs(p), e, "path");
+}
+
 /** Asks for the sizes of a plan; edits it in place. @param {import("@minecraft/server").Player} p @param {Plan} plan */
 async function sizeForm(p, plan) {
   if (plan.mode === "prospect") {
@@ -428,6 +534,71 @@ async function sizeForm(p, plan) {
     const n = Math.round(Number(r.formValues[2]));
     plan.quota = plan.quotaOre && Number.isFinite(n) && n > 0 ? n : 0;
     plan.range = CLAIM_RADIUS;
+    return true;
+  }
+  if (plan.mode === "flatten" || plan.mode === "fill" || plan.mode === "clear_site" || plan.mode === "terrace") {
+    const name = plan.mode === "flatten" ? "Flatten" : plan.mode === "fill" ? "Fill holes" : plan.mode === "clear_site" ? "Clear a build site" : "Terrace";
+    const y = plan.targetY ?? plan.anchor.y;
+    const f = new ModalFormData().title(name)
+      .slider("Length (forward)", 1, EARTH_SIDE, { defaultValue: clamp(plan.length || 16, 1, EARTH_SIDE), valueStep: 1 })
+      .slider("Width (to the right)", 1, EARTH_SIDE, { defaultValue: clamp(plan.width || 16, 1, EARTH_SIDE), valueStep: 1 })
+      .slider(`Target level (Y ${y})`, plan.anchor.y - TARGET_SHIFT, plan.anchor.y + TARGET_SHIFT, { defaultValue: clamp(y, plan.anchor.y - TARGET_SHIFT, plan.anchor.y + TARGET_SHIFT), valueStep: 1 });
+    if (plan.mode === "terrace") {
+      f.slider("Step height (blocks each pad drops)", 1, STEP_MAX, { defaultValue: clamp(plan.step || 2, 1, STEP_MAX), valueStep: 1 })
+        .slider("Terrace depth (blocks each pad runs)", 2, TERRACE_RUN_MAX, { defaultValue: clamp(plan.terraceDepth || 4, 2, TERRACE_RUN_MAX), valueStep: 1 });
+    }
+    f.submitButton("Show outline");
+    const r = await show(p, f);
+    if (!r?.formValues) return false;
+    plan.length = Number(r.formValues[0]);
+    plan.width = Number(r.formValues[1]);
+    plan.targetY = Number(r.formValues[2]);
+    if (plan.mode === "terrace") {
+      plan.step = Number(r.formValues[3]);
+      plan.terraceDepth = Number(r.formValues[4]);
+    }
+    return true;
+  }
+  if (plan.mode === "trench") {
+    const f = new ModalFormData().title("Trench")
+      .slider("Length (forward)", 1, EARTH_SIDE, { defaultValue: clamp(plan.length || 16, 1, EARTH_SIDE), valueStep: 1 })
+      .slider("Width", 1, TRENCH_WIDTH_MAX, { defaultValue: clamp(plan.width || 3, 1, TRENCH_WIDTH_MAX), valueStep: 1 })
+      .slider(depthLabel(plan.anchor.y), 1, TRENCH_DEPTH_MAX, { defaultValue: clamp(plan.depth || 3, 1, TRENCH_DEPTH_MAX), valueStep: 1 })
+      .submitButton("Show outline");
+    const r = await show(p, f);
+    if (!r?.formValues) return false;
+    plan.length = Number(r.formValues[0]);
+    plan.width = Number(r.formValues[1]);
+    plan.depth = Number(r.formValues[2]);
+    return true;
+  }
+  if (plan.mode === "moat") {
+    const f = new ModalFormData().title("Dry moat")
+      .slider("Length (forward)", 1, EARTH_SIDE, { defaultValue: clamp(plan.length || 16, 1, EARTH_SIDE), valueStep: 1 })
+      .slider("Width (to the right)", 1, EARTH_SIDE, { defaultValue: clamp(plan.width || 16, 1, EARTH_SIDE), valueStep: 1 })
+      .slider("Channel width", 1, TRENCH_WIDTH_MAX, { defaultValue: clamp(plan.channel || 3, 1, TRENCH_WIDTH_MAX), valueStep: 1 })
+      .slider(depthLabel(plan.anchor.y), 1, TRENCH_DEPTH_MAX, { defaultValue: clamp(plan.depth || 3, 1, TRENCH_DEPTH_MAX), valueStep: 1 })
+      .submitButton("Show outline");
+    const r = await show(p, f);
+    if (!r?.formValues) return false;
+    plan.length = Number(r.formValues[0]);
+    plan.width = Number(r.formValues[1]);
+    plan.channel = Number(r.formValues[2]);
+    plan.depth = Number(r.formValues[3]);
+    const islandL = plan.length - 2 * plan.channel, islandW = plan.width - 2 * plan.channel;
+    if (islandL < 2 || islandW < 2) {
+      tell(p, `§cThat island would be ${Math.max(0, islandL)} by ${Math.max(0, islandW)}. It needs at least 2 by 2.`);
+      return false;
+    }
+    return true;
+  }
+  if (plan.mode === "path") {
+    const f = new ModalFormData().title("Path width")
+      .slider("Width", 1, 5, { defaultValue: clamp(plan.width || 3, 1, 5), valueStep: 1 })
+      .submitButton("Show outline");
+    const r = await show(p, f);
+    if (!r?.formValues) return false;
+    plan.width = Number(r.formValues[0]);
     return true;
   }
   if (plan.mode === "quarry") {
@@ -567,7 +738,7 @@ const MAX_POINTS = 300;
 
 /** @param {Plan} plan */
 function points(plan) {
-  const segs = outline(plan);
+  const segs = isEarth(plan.mode) ? earthOutline(plan) : outline(plan);
   const total = segs.reduce((a, [p, q]) => a + dist(p, q), 0);
   const step = Math.max(0.5, total / MAX_POINTS);
   /** @type {V3[]} */

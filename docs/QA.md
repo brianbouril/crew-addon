@@ -21,6 +21,18 @@ server, which runs as SYSTEM: `C:\Windows\System32\config\systemprofile\AppData\
 
 ## Next release (0.4.1, unreleased)
 
+**Digger earthworks** (feat/earthworks; mock-tested, needs a playtest)
+- [ ] EW1. Stake Level this ground > Flatten on a small bumpy patch; confirm; start with a linked Digger. The pad finishes at the height you stood on.
+- [ ] EW2. Same stake, Fill holes: pits fill, bumps stay.
+- [ ] EW3. Clear a build site: grass and a tree in the box go; a plank wall and a farmland patch stay, including the dirt under the wall.
+- [ ] EW4. Stake a flatten that includes the corner of a house: that corner is skipped and the rest is levelled. The worker says it left those blocks.
+- [ ] EW5. Trench, 3 wide and 3 deep: the ditch is that size, the start ramp is walkable, no spiral stair, torches along the floor if it had some.
+- [ ] EW6. Moat around a 12 × 12: island stays, channel is dry, ramp at the start corner. It does not place water.
+- [ ] EW7. Empty deposit and no dirt: it pauses and asks for fill; put dirt in the chest, Continue, it finishes.
+- [ ] EW8. Terrace a short hillside, step height 2, facing down the slope: level pads step down the way you faced, a ramp is at the right-hand end of each 2-high riser, no retaining wall is placed, a build in one column is left alone.
+- [ ] EW9. Lay a path: tap a start on grass, tap an end, width 3, confirm. The ribbon is dirt path and follows the ground. Add a third point on a second path and check the turn. A stretch over stone uses gravel or cobble if the Digger has some. A house corner in the ribbon is skipped.
+- [ ] EW10. A Miner refuses Flatten, Terrace and Lay a path from the menu, the stake, and the slash commands, with the Digger named in the message. Stop and Continue a half-finished flatten, terrace and path after a reload.
+
 **Sifter (built with this branch, mock-tested; staging first)**
 - [ ] 14. Craft a sieve (eight iron bars around a stick). The icon has a black outline. Place it
       with a chest of gravel on top and an empty chest underneath. Use it once by hand: one gravel

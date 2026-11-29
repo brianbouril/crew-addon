@@ -5,6 +5,16 @@ turns it into that version's section.
 
 ## Unreleased
 
+- **Digger earthworks.** With the Survey Stake, Level this ground (flatten, fill holes,
+  clear a build site, or terrace a hillside), Dig a trench or moat, or Lay a path. The
+  Digger levels the staked patch to the height you stood on, cuts a hillside into stepped
+  pads, fills holes with the dirt and stone it dug, and leaves houses and farms alone. A
+  trench and a dry moat get a small ramp at the start (you flood the moat). A path is a
+  line you stake from one block to another, or a few turns; on grass and dirt it uses a
+  shovel to make a dirt path, and on stone it lays gravel or cobble it is carrying.
+  `/crew:flatten`, `/crew:fill`, `/crew:clearsite`, `/crew:trench`, `/crew:moat`,
+  `/crew:terrace`, `/crew:path`.
+
 - **Survey Stake icon.** The item picture is larger: the same wooden stick and orange checkered flag, now with a black outline.
 - **Woodcutter and Farmer.** An axe in the barrel makes a Woodcutter, a hoe makes a Farmer. With
   the Survey Stake, Plan a forest or Plan a field (width and length, up to 64 by 64, outline,

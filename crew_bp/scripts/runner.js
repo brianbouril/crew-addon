@@ -13,6 +13,7 @@ import { isProtected, noteChestUse, saveSeen } from "./settlement.js";
 import { DRAIN_PER_BLOCK, EXHAUSTED, REST, TIRED, TIRED_SLOWDOWN, bedPose, bedSafety, bedside, eatOne, energy, energyWord, getHome, isNight, isSupply, restock, setEnergy } from "./life.js";
 import { buildEntrance, craftPickaxe, whyNoCraft } from "./prospect.js";
 import { CARGO_END, HAUL_SLOTS, SLOT_WORDS, haulStatus, haulerIdle, haulerIdleStatus, isHaulJob, keepsItem, newDay, showLoad, stepHaul } from "./hauler.js";
+import { earthLabel, earthStatus, isEarthJob, stepEarth } from "./earthworks.js";
 
 /**
  * @typedef {import("@minecraft/server").Entity} Entity
@@ -106,7 +107,9 @@ function glideAt(m, t) {
 /** @param {Entity} e @param {any} job */
 export function startJob(e, job) {
   stopJob(e, undefined);
-  const st = { phase: job.type === "come" ? "walking" : job.type === "prospect" ? "entrance" : "travel_in", i: 0, pct: 0, finds: [], hazards: {}, blinks: 0, uses: {}, skipped: [], skipCount: {}, skipTotal: 0 };
+  const st = { phase: job.type === "come" ? "walking" : job.type === "prospect" ? "entrance" : isEarthJob(job) ? "work" : "travel_in", i: 0, pct: 0, finds: [], hazards: {}, blinks: 0, uses: {}, skipped: [], skipCount: {}, skipTotal: 0 };
+  e.setDynamicProperty("crew:earthWait", undefined);
+  e.setDynamicProperty("crew:earthKick", undefined);
   setJSON(e, "crew:job", job);
   setJSON(e, "crew:state", st);
   e.triggerEvent("crew:start_work");
@@ -124,6 +127,10 @@ export function startJob(e, job) {
     const levels = (g.levels ?? []).map((/** @type {{y:number, ores:string[]}} */ l) => `${l.y}:${l.ores.join("+")}`).join(", ");
     emit(e, "job_started", { mode: "prospect", start: fmt(g.anchor), facing: g.facing, target_y: g.ty, range: g.range, levels, name: job.mineName, quota: job.quota ?? null, quota_ore: job.quotaOre ?? null },
       `starting ${job.mineName} at ${fmt(g.anchor)} heading ${g.facing}: one shaft, branch levels ${levels || "none"}, within ${g.range} blocks. Home ground stays undug.`);
+  } else if (isEarthJob(job)) {
+    const g = job.geom ?? {};
+    emit(e, "job_started", { mode: job.type, corner: g.anchor ? fmt(g.anchor) : undefined, size: [g.length, g.width], deposit: job.deposit?.label },
+      `starting a ${earthLabel(job.type)}${job.deposit ? `. Depositing at ${job.deposit.label}` : ""}.`);
   } else if (job.type === "forest" || job.type === "field") {
     const b = job.box;
     emit(e, "job_started", { mode: job.type, corner: fmt(b.min), size: [b.max.x - b.min.x + 1, b.max.z - b.min.z + 1], deposit: job.deposit.label },
@@ -131,10 +138,10 @@ export function startJob(e, job) {
   }
 }
 
-const isDig = (/** @type {any} */ job) => job?.type === "quarry" || job?.type === "branch_mine" || job?.type === "prospect";
+const isDig = (/** @type {any} */ job) => job?.type === "quarry" || job?.type === "branch_mine" || job?.type === "prospect" || isEarthJob(job);
 const isPlot = (/** @type {any} */ job) => job?.type === "forest" || job?.type === "field";
 const isWork = (/** @type {any} */ job) => isDig(job) || isPlot(job);
-const digName = (/** @type {any} */ job) => (job.type === "quarry" ? "quarry" : job.type === "prospect" ? "mine" : job.type === "branch_mine" ? "branch mine" : job.type === "round" ? (/** @type {Record<string, string>} */ (SLOT_WORDS)[job.slot] ?? "round") : job.type);
+const digName = (/** @type {any} */ job) => (isEarthJob(job) ? earthLabel(job.type) : job.type === "quarry" ? "quarry" : job.type === "prospect" ? "mine" : job.type === "branch_mine" ? "branch mine" : job.type === "round" ? (/** @type {Record<string, string>} */ (SLOT_WORDS)[job.slot] ?? "round") : job.type);
 /** How far along a job is (0..1): dig or plot steps, or chests on a round. @param {any} job @param {any} st */
 const doneShare = (job, st) => (job.type === "round" ? (job.route?.length ? Math.min(1, (st.idx ?? 0) / job.route.length) : 0) : job.geom?.total ? (st.i ?? 0) / job.geom.total : 0);
 
@@ -204,7 +211,8 @@ export function resumeJob(e) {
   setJSON(e, "crew:paused", undefined);
   const job = { ...saved.job, tickingArea: false };
   const st = { ...saved.st, cool: 0, move: undefined, walkAfter: false, needTool: undefined, wait: undefined, blinks: 0, pause: 0, lastPos: undefined };
-  st.phase = isPlot(job) ? "scan" : job.type === "round" ? "area" : job.type === "prospect" && !st.entranceDone ? "entrance" : st.i === 0 && !st.stand ? "travel_in" : "return";
+  st.phase = isEarthJob(job) ? "work" : isPlot(job) ? "scan" : job.type === "round" ? "area" : job.type === "prospect" && !st.entranceDone ? "entrance" : st.i === 0 && !st.stand ? "travel_in" : "return";
+  if (isEarthJob(job)) e.setDynamicProperty("crew:earthKick", true);
   setJSON(e, "crew:job", job);
   setJSON(e, "crew:state", st);
   e.triggerEvent("crew:start_work");
@@ -249,6 +257,8 @@ export function statusText(e) {
     if (paused) line += paused.pct == null ? ` Its ${paused.name} is paused until it wakes.` : ` Its ${paused.name} (${paused.pct}%) is paused until it wakes.`;
   } else if (isPlot(job)) {
     line = `${plotStatus(job, st)}`;
+  } else if (isEarthJob(job)) {
+    line = `${earthStatus(job, st)} At ${where}.`;
   } else {
     const total = job.geom.total;
     const pct = Math.floor((100 * Math.min(st.i ?? 0, total)) / total);
@@ -290,6 +300,10 @@ export function startEngine() {
         else if (rt.job.type === "rest") stepRest(rt);
         else if (isPlot(rt.job)) stepPlot(rt, { walkTo });
         else if (isHaulJob(rt.job)) stepHaul(rt, haulCtx);
+        else if (isEarthJob(rt.job)) {
+          stepEarth(rt, { walkTo });
+          if (rt.st.finished && active.get(rt.e.id) === rt) stopJob(rt.e, undefined);
+        }
         else stepDig(rt);
         // twice a second: never inside a block (not while lying on its bed, which is meant to overlap)
         if (rt.job.type !== "rest" && active.get(rt.e.id) === rt && (rt.unstickIn = (rt.unstickIn ?? 10) - 1) <= 0) {
@@ -547,6 +561,12 @@ function shortStatus(e, job, st) {
   if (job.type === "come") return `Walking to ${job.target?.name ?? job.label}`;
   if (job.type === "drop_off") return `Dropping off at ${job.deposit.label}`;
   if (isPlot(job)) return job.type === "forest" ? "Forest" : "Field";
+  if (isEarthJob(job)) {
+    const total = job.geom?.total ?? 1;
+    const pct = Math.floor((100 * Math.min(st?.i ?? 0, total)) / total);
+    const label = { flatten: "Flatten", fill: "Fill", clear_site: "Build site", trench: "Trench", moat: "Moat", terrace: "Terrace", path: "Path" }[/** @type {string} */ (job.type)] ?? "Earthworks";
+    return `${label} ${pct}%${st?.phase === "need_fill" ? ", waiting for fill" : ""}`;
+  }
   const total = job.geom?.total ?? 1;
   const pct = Math.floor((100 * Math.min(st?.i ?? 0, total)) / total);
   const label = job.type === "quarry" ? "Quarry" : job.type === "prospect" ? "Prospect" : "Branch mine";
