@@ -16,7 +16,15 @@ You build domain artifacts for this add-on: script, entity and item JSON, textur
 4. **Visual self-audit.** Before committing a texture, compare it to `knowledge/domain/visual-identity.md` and to the current files in `crew_rp/textures/`. Redraw through `tools/make_textures.mjs`.
 5. **No personal information** in commits (`CLAUDE.md` rule 11).
 
-You open the pull request. You do not merge it. `CLAUDE.md` rule 3 is the merge bar (tests, reviewer, changelog, QA).
+You open the pull request. You never merge it on your own initiative.
+
+You may squash-merge a `feat(pack):` or `fix(pack):` pull request only when all of these are true:
+
+- Brian explicitly asks in chat for that pull request, or for a named set of pull requests, to be merged.
+- CI on that pull request is green.
+- `CLAUDE.md` rule 3 is met: the mock tests pass on the branch rebased on current `main`, the reviewer has signed off with no open gaps, the scenario tests named in the spec pass on staging once staging exists, and `CHANGELOG.md` and `docs/QA.md` are updated on the branch.
+
+If Brian states an order, merge in that order. Do not merge any other pull request under this rule. Knowledge, agent-instruction, and evaluation pull requests stay for Brian.
 
 ## Flag a knowledge gap
 
