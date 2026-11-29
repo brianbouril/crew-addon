@@ -44,7 +44,7 @@ Brian, 2026-11-27 (art-director): `shipped` means the pull request is merged and
 
 ## What is written about a pull request
 
-- The kickoff skill, step 4, opens a pull request when the build on `feat/<feature>` is done, and sets the status to `in review` on the branch in that same step. It says not to merge.
+- The kickoff skill, step 4, opens a pull request when the build on `feat/<feature>` is done, and sets the status to `in review` on the branch in that same step. It says not to merge. Brian, 2026-11-29 (art-director), recorded in `knowledge/agents/worker-agent.md` and `CLAUDE.md` rule 3: the Worker still never merges on its own. It may squash-merge a `feat(pack):` or `fix(pack):` pull request only when he explicitly asks in chat for that pull request, or a named set, CI is green, and rule 3 is met. It follows any merge order he states. The kickoff skill file was not edited.
 - `AGENTS.md` says a game feature uses branch `feat/<name>` and a pull request title `feat(pack):`. A fix uses `fix/<name>` and `fix(pack):`.
 - `CLAUDE.md` branch flow does not use the words "pull request". It says the lead merges after the reviewer, the mock tests, the changelog, and `docs/QA.md`.
 
