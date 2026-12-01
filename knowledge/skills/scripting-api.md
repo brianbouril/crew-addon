@@ -40,6 +40,7 @@ Do not import any other `@minecraft/*` module from `crew_bp/scripts/`. Do not se
 | `scripts/settlement.js` | Settlement save data and rules. Imports only `store.js` and `util.js`. Menus stay in `ui.js`. Event wiring stays in `main.js`. |
 | `scripts/hauler.js` | Hauler rounds, depot sorting, and supply delivery (`supply` in `HAUL_JOBS`). Save keys are in `knowledge/domain/pack-conventions.md`. |
 | `scripts/earthworks.js` | Digger cut and fill: flatten, fill, clear_site, trench, moat, terrace, and path. `runner.js` dispatches it. Menus stay in `ui.js` and `marker.js`. |
+| `scripts/team.js` | Shared jobs. It forms the team, claims the next free piece, and saves it. `runner.js`, `plots.js`, and `earthworks.js` call it. `orders.js` handles `join` and `leave`. Menus stay in `ui.js` and `marker.js`. Save keys are in `knowledge/domain/pack-conventions.md`. `SHAREABLE` is `quarry`, `flatten`, `fill`, `clear_site`, `trench`, `moat`, `terrace`, `path`, `forest`, `field`, and `prospect`. `TEAM_MAX` is 2. A shared ticking area uses `Dimension.runCommand`: `tickingarea add` for a box named `crew_team_<teamId>`, or the older circle named `crew_<jobId>` when the box is refused. The mock already implements `runCommand`. |
 | `scripts/smith.js` | Smith forge, smelting, and tool stock. An anvil in the barrel hires the Smith. Block id `crew:forge`. It does not call `noteWork`. |
 | `scripts/character.js` | Rank, personality, nearby talk, the 14-day journal, and the villager-day plan. `runner.js` still moves the mob. Save keys are in `knowledge/domain/pack-conventions.md`. On `main` at `e0a22bad`, `ROLE_LIST` is Miner through Smith and Smith is index 6. `WORK.Smith` counts `smelted`. |
 | `scripts/plots.js` | Forest and field passes. It does not cook. `catalog.js` jobs: `forest` (Woodcutter) and `field` (Farmer). |
@@ -72,9 +73,11 @@ Param types the catalog already implements: `vec3`, `enum`, `int`, `bool`, `plac
 
 Aliases: `mine_area` still maps to `quarry`. Do not remove it without a migration note.
 
+`join` and `leave` are catalog jobs with no `roles` list, so any role may be issued the order. `orders.js` still refuses a helper who cannot take the lead's job (`roleTakes`). The cap is `TEAM_MAX` (2). Slash commands are `crew:join` and `crew:leave`.
+
 ## Dynamic properties
 
-Keys stay `crew:`. JSON values go through `getJSON` / `setJSON` in `util.js`. `crew:cap` is the exception already in `settlement.js`: it is a number on `world.getDynamicProperty` / `setDynamicProperty`, not JSON. Do not rename an existing key, including `crew:settlements`, `crew:bells`, `crew:seen`, `crew:queue`, `crew:cap`, and `crew:stock:<spot>`. The list is in `knowledge/domain/pack-conventions.md`. A shape change needs a migration and a mock test that loads the old value (`migrateRole` is the pattern).
+Keys stay `crew:`. JSON values go through `getJSON` / `setJSON` in `util.js`. `crew:cap` is the exception already in `settlement.js`: it is a number on `world.getDynamicProperty` / `setDynamicProperty`, not JSON. Do not rename an existing key, including `crew:settlements`, `crew:bells`, `crew:seen`, `crew:queue`, `crew:cap`, `crew:stock:<spot>`, `crew:teams`, `crew:team:<id>`, and `crew:teamAreas`. The list is in `knowledge/domain/pack-conventions.md`. A shape change needs a migration and a mock test that loads the old value (`migrateRole` is the pattern).
 
 Settlement-wide orders are not new `JOBS` names. `orders.js` `SETTLEMENT_ORDERS` is `stop`, `resume`, `drop_off`, `go_home`, and `come_bell`. `come_bell` is sent as the existing `come` job aimed at the bell. Unloaded workers wait on `crew:queue`. Mock tests: `tools/sim/settlement_test.mjs` and `tools/sim/settlement2_test.mjs`, both named in `tools/sim/run.mjs`.
 
