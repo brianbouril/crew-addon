@@ -10,20 +10,21 @@ or pick "How workers work" in any worker's menu.
 5. [Earthworks](#earthworks)
 6. [Forests and fields](#forests-and-fields)
 7. [Prospecting](#prospecting)
-8. [Tools and tough blocks](#tools-and-tough-blocks)
-9. [Torches](#torches)
-10. [Getting your stuff](#getting-your-stuff)
-11. [Home, sleep and energy](#home-sleep-and-energy)
-12. [Ranks and journal](#ranks-and-journal)
-13. [Your settlement](#your-settlement)
-14. [Haulers](#haulers)
-15. [Stop and continue](#stop-and-continue)
-16. [Sharing and good manners](#sharing-and-good-manners)
-17. [The Sifter](#the-sifter)
-18. [The Smith](#the-smith)
-19. [Dev mode](#dev-mode)
-20. [Commands](#commands)
-21. [Tips](#tips)
+8. [Teamwork](#teamwork)
+9. [Tools and tough blocks](#tools-and-tough-blocks)
+10. [Torches](#torches)
+11. [Getting your stuff](#getting-your-stuff)
+12. [Home, sleep and energy](#home-sleep-and-energy)
+13. [Ranks and journal](#ranks-and-journal)
+14. [Your settlement](#your-settlement)
+15. [Haulers](#haulers)
+16. [Stop and continue](#stop-and-continue)
+17. [Sharing and good manners](#sharing-and-good-manners)
+18. [The Sifter](#the-sifter)
+19. [The Smith](#the-smith)
+20. [Dev mode](#dev-mode)
+21. [Commands](#commands)
+22. [Tips](#tips)
 
 ## Build a worker
 
@@ -96,6 +97,8 @@ Up to 128 blocks on each side.
 
 Shaping the surface (a flat pad, a trench, a path) is **Earthworks**, not a quarry. The quarry is still the pit with the stair.
 
+Add one helper of the same role and the two of them share the pit. See **Teamwork**.
+
 ## Earthworks
 
 A **Digger's** other jobs. Stake the ground the way you stake a quarry, then pick one group:
@@ -115,6 +118,8 @@ A **path** is a line. Tap the start, set the width, tap the end. More taps add t
 
 From the Digger's menu pick **Earthworks**, or use **/crew:flatten**, **/crew:fill**, **/crew:clearsite**, **/crew:trench**, **/crew:moat**, **/crew:terrace** and **/crew:path**.
 
+One other Digger can share the same stake. See **Teamwork**.
+
 ## Forests and fields
 
 Stake the ground once, the way you stake a quarry: **Plan a forest** for a Woodcutter, **Plan a field** for a Farmer. Set the width and length (up to 64 by 64), check the outline, confirm, and start it with the linked worker. **/crew:forest** and **/crew:field** start the same job. It keeps working that plot: it sleeps at night and goes back in the morning.
@@ -126,6 +131,8 @@ Stake the ground once, the way you stake a quarry: **Plan a forest** for a Woodc
 Pumpkin and melon stems stay put and it picks the fruit. Cocoa goes on jungle logs you give it. It picks sweet berries without breaking the bush. Sugar cane, cactus, and bamboo keep their bottom block. Cane and cactus need sand from you, cane wants that sand beside the water, and cactus needs empty space on every side. Nether wart needs soul sand from you. It will not dig any of that ground up, and it does not cook.
 
 Both need a **deposit chest**, like a quarry. The home chest is where they restock tools, saplings and seeds. They keep everything they pick up. They walk around crops when there's a way around.
+
+A second Woodcutter can share a forest, and a second Farmer can share a field. They take different trees or different tiles. See **Teamwork**.
 
 ## Prospecting
 
@@ -142,6 +149,24 @@ The ore chest is an ordinary chest. A Hauler will collect it like any other drop
 It stops for the night and starts again in the morning, when it runs out of pickaxes, when the quota is met, or when the claim is mined out. It says which. Out of pickaxes, if the settlement has a Hauler, the Hauler brings a replacement no better than the one it lost. With no Hauler, the Miner walks to the Smith's chest and takes that tool. No tool it may take: it waits and tells you. It does not craft one at home.
 
 Branch mines still can't be ordered on their own. One a worker had already started can still be continued.
+
+A second Miner can share the same claim. One entrance, one shaft. The lead cuts the shaft and the trunk. The helper takes whole branches on the right. See **Teamwork**.
+
+## Teamwork
+
+Two workers of the same role can share one job you already staked: a quarry, earthworks, a forest, a field, or a prospect.
+
+Start it with the linked worker, the way you do now. On the confirm screen, **Start with Alice and a helper…** picks one idle worker of the same role. The linked worker leads.
+
+You can add that helper later: **Add a helper** on the lead's menu, **Join a job** on the helper's menu, or **/crew:join <helper> [lead]**. **/crew:leave <worker>** takes one worker off. The other keeps going.
+
+They claim the nearest free strip, column, tree, or branch, a few blocks apart, so they don't dig the same block or stand in the same hole. A third worker is refused. A Miner can't join a Digger's quarry.
+
+A trip to the chest or to fetch a tool keeps that worker's strip. Stop one worker and the other finishes it. Pause this job stops both and keeps them a team. Continue on either one starts both.
+
+At night they both go home. In the morning they pick the same job up together.
+
+On a prospect there is still one entrance and one shaft. The lead cuts the shaft and the trunk. The helper takes whole branches on the right-hand side. A vein one of them opens is theirs until it's filled back in. A quota ends the job once for both.
 
 ## Tools and tough blocks
 
@@ -303,6 +328,8 @@ While it is on, the worker limit is lifted for the world. Skip to morning or nig
 - **/crew:status <worker>**: what it's doing
 - **/crew:come <worker>**: call it to you
 - **/crew:halt <worker>**: stop it
+- **/crew:join <helper> [lead]**: the helper joins the lead's shared job (or the worker your stake is linked to)
+- **/crew:leave <worker>**: take that worker off a shared job. The other keeps going
 - **/crew:continue <worker>**: pick its dig, forest, field, sifting, forge, or a Hauler's round back up
 - **/crew:smith <worker>**: set a Smith working at the forge you are looking at
 - **/crew:forest <worker> <from> <to> [deposit]**: a Woodcutter keeps that forest

@@ -7,7 +7,8 @@ import { getHome } from "./life.js";
 import { noteChestUse } from "./settlement.js";
 import { KIT_SLOTS, chooseTool, kit, stash, ticksFor, toolInfo, toolPref, wear } from "./tools.js";
 import { noteWork, speedFactor, wearStride } from "./character.js";
-import { fmt } from "./util.js";
+import { claimWork, clearWatch, currentClaim, heldActions, markDone, otherHolds, rememberActions, sharedWatch, takeLoose } from "./team.js";
+import { floorV, fmt } from "./util.js";
 import { emit, holdTool } from "./workers.js";
 
 /** @typedef {{x:number,y:number,z:number}} V3 */
@@ -579,6 +580,36 @@ export function stepPlot(rt, ctx) {
   }
   switch (st.phase ?? "scan") {
     case "scan": {
+      if (job.teamId) {
+        const held = heldActions(job.teamId, e.id);
+        const loose = held ?? takeLoose(job.teamId, e.id, floorV(e.location));
+        if (loose?.length) {
+          st.queue = loose;
+          st.qi = 0;
+          st.phase = "approach";
+          return;
+        }
+        const items = job.type === "forest" ? forestItems(e.dimension, box) : fieldItems(e.dimension, box, inv);
+        const hit = claimWork(job.teamId, e.id, floorV(e.location), items);
+        if (!hit) {
+          if (otherHolds(job.teamId, e.id)) {
+            st.phase = "watch";
+            st.watch = 10;
+            return;
+          }
+          st.phase = "watch";
+          st.watch = sharedWatch(job.teamId, testFast() ? 40 : 600);
+          e.setProperty("crew:anim", 0);
+          return;
+        }
+        st.queue = hit.item.actions ?? [];
+        st.qi = 0;
+        rememberActions(job.teamId, e.id, st.queue);
+        clearWatch(job.teamId);
+        st.phase = st.queue.length ? "approach" : "watch";
+        if (!st.queue.length) st.watch = 10;
+        return;
+      }
       st.queue = job.type === "forest" ? forestQueue(e.dimension, box) : fieldQueue(e.dimension, box, inv);
       st.qi = 0;
       st.phase = st.queue.length ? "approach" : "watch";
@@ -594,6 +625,16 @@ export function stepPlot(rt, ctx) {
     case "approach": {
       const act = st.queue[st.qi];
       if (!act) {
+        if (job.teamId) {
+          const held = heldActions(job.teamId, e.id);
+          // heldActions returns the action list while the claim is open. Complete that claim.
+          if (Array.isArray(held)) {
+            const id = claimIdOf(job.teamId, e.id);
+            if (id) markDone(job.teamId, id);
+          }
+          st.phase = "scan";
+          return;
+        }
         st.phase = "dump";
         return;
       }
@@ -650,16 +691,51 @@ export function stepPlot(rt, ctx) {
   }
 }
 
+/** @param {any} tree */
+function treeActions(tree) {
+  /** @type {any[]} */
+  const q = [];
+  for (const h of tree.hives) q.push({ kind: "hive", at: h });
+  const blocks = [...tree.leaves, ...tree.logs].sort((a, b) => b.y - a.y);
+  for (const at of blocks) q.push({ kind: "break", at });
+  q.push({ kind: "replant", at: tree.stumps, wood: tree.kind, n: tree.stumps.length });
+  return q;
+}
+
+/** One claim per tree. @param {import("@minecraft/server").Dimension} dim @param {Box} box */
+function forestItems(dim, box) {
+  return findTrees(dim, box).map((tree) => {
+    const at = tree.logs[0] ?? tree.stumps[0];
+    return { id: `tree:${at.x},${at.y},${at.z}`, center: at, actions: treeActions(tree), kind: "tree", open: true };
+  });
+}
+
+/** Water is one claim. Tiles come in runs of 8. @param {import("@minecraft/server").Dimension} dim @param {Box} box @param {import("@minecraft/server").Container} inv */
+function fieldItems(dim, box, inv) {
+  const actions = fieldQueue(dim, box, inv);
+  const water = actions.filter((a) => a.kind === "water");
+  const tiles = actions.filter((a) => a.kind !== "water");
+  /** @type {any[]} */
+  const items = [];
+  if (water.length) items.push({ id: "water", center: water[0].at, actions: water, kind: "water", open: true });
+  for (let i = 0; i < tiles.length; i += 8) {
+    const slice = tiles.slice(i, i + 8);
+    const at = slice[0].at;
+    items.push({ id: `tiles:${at.x},${at.y},${at.z}:${i}`, center: at, actions: slice, kind: "tiles", open: true });
+  }
+  return items;
+}
+
+/** @param {string} teamId @param {string} workerId */
+function claimIdOf(teamId, workerId) {
+  return currentClaim(teamId, workerId)?.id;
+}
+
 /** @param {import("@minecraft/server").Dimension} dim @param {Box} box */
 function forestQueue(dim, box) {
   /** @type {any[]} */
   const q = [];
-  for (const tree of findTrees(dim, box)) {
-    for (const h of tree.hives) q.push({ kind: "hive", at: h });
-    const blocks = [...tree.leaves, ...tree.logs].sort((a, b) => b.y - a.y);
-    for (const at of blocks) q.push({ kind: "break", at });
-    q.push({ kind: "replant", at: tree.stumps, wood: tree.kind, n: tree.stumps.length });
-  }
+  for (const tree of findTrees(dim, box)) q.push(...treeActions(tree));
   return q;
 }
 
