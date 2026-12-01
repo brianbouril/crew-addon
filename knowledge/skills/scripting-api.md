@@ -38,7 +38,9 @@ Do not import any other `@minecraft/*` module from `crew_bp/scripts/`. Do not se
 | `scripts/workers.js` | Spawn, ownership, role property, name tag |
 | `scripts/store.js` | World dynamic properties for places and the worker registry |
 | `scripts/settlement.js` | Settlement save data and rules. Imports only `store.js` and `util.js`. Menus stay in `ui.js`. Event wiring stays in `main.js`. |
-| `scripts/hauler.js` | Hauler rounds, depot, and sorting. Save keys are in `knowledge/domain/pack-conventions.md`. |
+| `scripts/hauler.js` | Hauler rounds, depot sorting, and supply delivery (`supply` in `HAUL_JOBS`). Save keys are in `knowledge/domain/pack-conventions.md`. |
+| `scripts/earthworks.js` | Digger cut and fill: flatten, fill, clear_site, trench, moat, terrace, and path. `runner.js` dispatches it. Menus stay in `ui.js` and `marker.js`. |
+| `scripts/smith.js` | Smith forge, smelting, and tool stock. An anvil in the barrel hires the Smith. Block id `crew:forge`. |
 | `scripts/plots.js` | Forest and field passes. It does not cook. `catalog.js` jobs: `forest` (Woodcutter) and `field` (Farmer). |
 | `scripts/prospect.js` | Miner prospecting. Places `minecraft:oak_sign` and calls `getComponent("minecraft:sign")?.setText`. If the component is missing, the sign block can still be there and the name stays on `crew:mine`. The mock returns that component for block ids that end in `sign`. |
 | `scripts/sift.js` | Sifter sieve. `block.getRedstonePower()` keeps a powered sieve running. `crew_bp/blocks/sieve.json` sets `redstone_consumer`. The mock is `getRedstonePower` / `setRedstonePower` in `tools/sim/mock/@minecraft/server/index.js`. |
