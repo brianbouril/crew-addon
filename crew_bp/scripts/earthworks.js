@@ -10,6 +10,8 @@ import { DIRS, rightOf, torchAt } from "./plans.js";
 import { KIT_SLOTS, chooseTool, kit, stash, ticksFor, toolPref, wear } from "./tools.js";
 import { DRAIN_PER_BLOCK, setEnergy, energy } from "./life.js";
 import { emit, holdTool } from "./workers.js";
+import { noteWork } from "./character.js";
+import { claimWork, currentClaim, eventFields, isClosed, markDone, otherHolds, rememberSpoil, takeSpoil, tryClose } from "./team.js";
 import { floorV, fmt } from "./util.js";
 
 /** @typedef {{x:number,y:number,z:number}} V3 */
@@ -325,6 +327,20 @@ export function stepEarth(rt, ctx) {
   if (!st.pass) st.pass = job.type === "path" ? "path" : job.type === "fill" ? "fill" : "cut";
   const act = nextAction(rt, inv);
   if (!act) {
+    if (job.teamId && advanceTeamColumn(rt)) return;
+    if (job.teamId && (otherHolds(job.teamId, e.id) || !isClosed(job.teamId))) {
+      // A partner may still be on a column. Don't finish the job out from under them.
+      if (otherHolds(job.teamId, e.id)) {
+        st.pass = undefined;
+        st.cool = 8;
+        return;
+      }
+      if (!tryClose(job.teamId)) {
+        st.phase = "done";
+        st.finished = true;
+        return;
+      }
+    }
     st.phase = "dump";
     return;
   }
@@ -401,7 +417,7 @@ function finishDump(rt, inv, ctx) {
   }
   const skipped = st.skipCols ? ` Left ${st.skipCols} column${st.skipCols === 1 ? "" : "s"} that have a build on them.` : "";
   const deep = st.deepHoles ? ` Left ${st.deepHoles} hole${st.deepHoles === 1 ? "" : "s"} deeper than ${FILL_BELOW}.` : "";
-  emit(e, "job_done", { mode: job.type, steps: st.i ?? 0, skipped: st.skipCols ?? 0 }, `finished the ${earthLabel(job.type)}.${skipped}${deep}`);
+  emit(e, "job_done", { ...eventFields(job), mode: job.type, steps: st.i ?? 0, skipped: st.skipCols ?? 0 }, `finished the ${earthLabel(job.type)}.${skipped}${deep}`);
   st.i = job.geom?.total ?? st.i ?? 1;
   st.phase = "done";
   st.finished = true;
@@ -505,8 +521,39 @@ function seek(rt, inv) {
 }
 
 /** @param {any} rt */
+function columnItems(rt) {
+  return workColumns(rt.job.type, rt.job.geom).map((c) => ({
+    id: `c:${c.x},${c.z}`,
+    center: { x: c.x, y: c.target ?? 0, z: c.z },
+    col: c,
+    kind: "column",
+    open: true,
+  }));
+}
+
+/** Marks the column just finished and resets the passes when another column is free. @param {any} rt */
+function advanceTeamColumn(rt) {
+  if (!rt.job.teamId || rt.job.type === "path") return false;
+  const held = currentClaim(rt.job.teamId, rt.e.id);
+  if (held?.id) markDone(rt.job.teamId, held.id);
+  const next = claimWork(rt.job.teamId, rt.e.id, floorV(rt.e.location), columnItems(rt));
+  if (!next) return false;
+  rt.st.pass = rt.job.type === "fill" ? "fill" : "cut";
+  rt.st.ci = 0;
+  rt.st.cy = undefined;
+  rt.st.fy = undefined;
+  rt.st.fi = 0;
+  rt.st.ri = 0;
+  rt.st.ti = 0;
+  return true;
+}
+
+/** @param {any} rt */
 function cols(rt) {
-  return workColumns(rt.job.type, rt.job.geom);
+  const all = workColumns(rt.job.type, rt.job.geom);
+  if (!rt.job.teamId || rt.job.type === "path") return all;
+  const hit = claimWork(rt.job.teamId, rt.e.id, floorV(rt.e.location), columnItems(rt));
+  return hit?.item?.col ? [hit.item.col] : [];
 }
 
 /** @param {any} rt @param {ReturnType<typeof workColumns>[0]} col */
@@ -634,10 +681,32 @@ function seekTorch(rt, inv) {
 }
 
 /** @param {any} rt @param {import("@minecraft/server").Container} inv */
+function pathItems(rt) {
+  const plan = /** @type {any[]} */ (rt.st.pathPlan ?? []);
+  /** @type {any[]} */
+  const items = [];
+  for (let i = 0; i < plan.length; i += 8) {
+    const cell = plan[i];
+    if (!cell) continue;
+    items.push({ id: `p:${i}`, lo: i, hi: Math.min(plan.length, i + 8), center: { x: cell.x, y: cell.y, z: cell.z }, kind: "path", open: true });
+  }
+  return items;
+}
+
 function seekPath(rt, inv) {
   if (!rt.st.pathPlan) rt.st.pathPlan = buildPathPlan(rt);
   const plan = /** @type {any[]} */ (rt.st.pathPlan);
   rt.st.pi ??= 0;
+  if (rt.job.teamId) {
+    const hit = claimWork(rt.job.teamId, rt.e.id, floorV(rt.e.location), pathItems(rt));
+    if (!hit) return undefined;
+    if (rt.st.pi >= hit.hi) {
+      markDone(rt.job.teamId, hit.id);
+      rt.st.pi = hit.hi;
+      return seekPath(rt, inv);
+    }
+    if (rt.st.pi < hit.lo) rt.st.pi = hit.lo;
+  }
   while (rt.st.pi < plan.length) {
     const cell = plan[rt.st.pi];
     if (cell.done) { rt.st.pi++; continue; }
@@ -906,6 +975,7 @@ function breakBlock(rt, inv, at) {
   const item = a.tool ? inv.getItem(a.tool.slot) : undefined;
   const drops = world.getLootTableManager().generateLootFromBlock(block, item) ?? [];
   dim.setBlockType(at, "minecraft:air");
+  if (rt.job.teamId) noteWork(rt.e, "blocks", 1);
   for (const drop of drops) {
     if (VALUABLE.test(drop.typeId) || !remember(rt, drop)) {
       const keep = rt.job.keep === "all" || VALUABLE.test(drop.typeId) || (rt.job.keep === "valuables" && VALUABLE.test(drop.typeId));
@@ -929,6 +999,7 @@ function remember(rt, drop) {
   if (total >= SPARE_CAP) return false;
   const n = Math.min(drop.amount, SPARE_CAP - total);
   sp[place] = (sp[place] ?? 0) + n;
+  if (rt.job.teamId) rememberSpoil(rt.job.teamId, place, n);
   return n === drop.amount;
 }
 
@@ -948,6 +1019,10 @@ function takePathBlock(rt, inv, hard = false) {
 
 /** @param {any} rt @param {import("@minecraft/server").Container} inv @param {string[]} prefer */
 function takePrefer(rt, inv, prefer) {
+  if (rt.job.teamId) {
+    const shared = takeSpoil(rt.job.teamId, prefer);
+    if (shared) return shared;
+  }
   const sp = rt.st.spare ?? {};
   for (const id of prefer) {
     if (sp[id] > 0) {

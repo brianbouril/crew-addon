@@ -16,6 +16,7 @@ import { pullCappedTool, smithIdle, smithStatus, smithToolSpot, smithWaitLine, s
 import { SLOT_WORDS, haulStatus, haulerIdle, haulerIdleStatus, haulerWaitLine, isHaulJob, keepsItem, newDay, settlementHasHauler, showLoad, stepHaul } from "./hauler.js";
 import { earthLabel, earthStatus, isEarthJob, stepEarth } from "./earthworks.js";
 import { cargoLimit, glanceState, greetNearby, mingle, noteEvent, noteWork, oreSightReach, pauseStation, planDay, react, resumeStation, sayNear, speedFactor, wearStride } from "./character.js";
+import { addQuota, besideEntrance, claimVein, entranceReady, eventFields, holdClaim, isClosed, isLead, keepTeamLoaded, leaveMember, markEntrance, markPaused, noteDug, otherHolds, partnerLive, passIndex, passedCount, progressMark, prospectCursor, quarryCursor, quarryPct, releasePlot, removeTeamArea, rememberPct, scrub, shortLine, statusLine, syncDeposit, teamByWorker, tryClose, veinOwner } from "./team.js";
 
 /**
  * @typedef {import("@minecraft/server").Entity} Entity
@@ -108,6 +109,13 @@ function glideAt(m, t) {
 // ---------- lifecycle ----------
 /** @param {Entity} e @param {any} job */
 export function startJob(e, job) {
+  const prev = getJSON(e, "crew:job", undefined);
+  // A new order replaces a shared job for this worker only. Night rest keeps the team.
+  if (prev?.teamId && job?.type !== "rest" && job?.teamId !== prev.teamId) {
+    const stPrev = active.get(e.id)?.st ?? getJSON(e, "crew:state", undefined);
+    if (prev.type === "forest" || prev.type === "field") releasePlot(e.id, stPrev);
+    e.setDynamicProperty("crew:teamLeave", 1);
+  }
   // So a job ordered during the midday break is not paused again the same day.
   job.began = world.getTimeOfDay();
   job.beganDay = world.getDay();
@@ -121,7 +129,7 @@ export function startJob(e, job) {
   active.set(e.id, { e, job, st, saveIn: 20, areaIn: 0 });
   if (job.type === "quarry") {
     const g = job.geom;
-    emit(e, "job_started", { mode: "quarry", corner: fmt(g.anchor), facing: g.facing, size: [g.L, g.W, g.D], blocks: g.total, deposit: job.deposit.label },
+    emit(e, "job_started", { ...eventFields(job), mode: "quarry", corner: fmt(g.anchor), facing: g.facing, size: [g.L, g.W, g.D], blocks: g.total, deposit: job.deposit.label },
       `starting a ${g.L}x${g.W} quarry, ${g.D} deep from ${fmt(g.anchor)} heading ${g.facing}${g.up ? `, clearing the ${g.up} layer${g.up === 1 ? "" : "s"} above it first` : ""}. Depositing at ${job.deposit.label}.`);
   } else if (job.type === "branch_mine") {
     const g = job.geom;
@@ -130,18 +138,18 @@ export function startJob(e, job) {
   } else if (job.type === "prospect") {
     const g = job.geom;
     const levels = (g.levels ?? []).map((/** @type {{y:number, ores:string[]}} */ l) => `${l.y}:${l.ores.join("+")}`).join(", ");
-    emit(e, "job_started", { mode: "prospect", start: fmt(g.anchor), facing: g.facing, target_y: g.ty, range: g.range, levels, name: job.mineName, quota: job.quota ?? null, quota_ore: job.quotaOre ?? null },
+    emit(e, "job_started", { ...eventFields(job), mode: "prospect", start: fmt(g.anchor), facing: g.facing, target_y: g.ty, range: g.range, levels, name: job.mineName, quota: job.quota ?? null, quota_ore: job.quotaOre ?? null },
       `starting ${job.mineName} at ${fmt(g.anchor)} heading ${g.facing}: one shaft, branch levels ${levels || "none"}, within ${g.range} blocks. Home ground stays undug.`);
   } else if (isEarthJob(job)) {
     const g = job.geom ?? {};
-    emit(e, "job_started", { mode: job.type, corner: g.anchor ? fmt(g.anchor) : undefined, size: [g.length, g.width], deposit: job.deposit?.label },
+    emit(e, "job_started", { ...eventFields(job), mode: job.type, corner: g.anchor ? fmt(g.anchor) : undefined, size: [g.length, g.width], deposit: job.deposit?.label },
       `starting a ${earthLabel(job.type)}${job.deposit ? `. Depositing at ${job.deposit.label}` : ""}.`);
   } else if (job.type === "smith") {
     emit(e, "job_started", { mode: "smith", action: job.action ?? "stock", at: fmt(job.at) },
       `starting at the forge at ${fmt(job.at)}.`);
   } else if (job.type === "forest" || job.type === "field") {
     const b = job.box;
-    emit(e, "job_started", { mode: job.type, corner: fmt(b.min), size: [b.max.x - b.min.x + 1, b.max.z - b.min.z + 1], deposit: job.deposit.label },
+    emit(e, "job_started", { ...eventFields(job), mode: job.type, corner: fmt(b.min), size: [b.max.x - b.min.x + 1, b.max.z - b.min.z + 1], deposit: job.deposit.label },
       `starting a ${job.type} at ${fmt(b.min)}, ${b.max.x - b.min.x + 1} by ${b.max.z - b.min.z + 1}. Depositing at ${job.deposit.label}.`);
   }
 }
@@ -161,17 +169,32 @@ const doneShare = (job, st) => (job.type === "supply" ? ((st.stops ?? []).length
  */
 export function stopJob(e, why, done = false) {
   const job = getJSON(e, "crew:job", undefined);
-  if (job?.tickingArea) {
+  const leaving = e.getDynamicProperty("crew:teamLeave") === 1;
+  if (leaving) e.setDynamicProperty("crew:teamLeave", undefined);
+  const stNow = active.get(e.id)?.st ?? getJSON(e, "crew:state", undefined);
+  /** @type {ReturnType<typeof leaveMember> | undefined} */
+  let left;
+  if (leaving && job?.teamId) {
+    try { rememberPct(job, e.dimension, job.teamId); } catch { /* percent is optional */ }
+    if (isPlot(job)) releasePlot(e.id, stNow);
+    left = leaveMember(e.id);
+  }
+  if (job?.teamId) {
+    if (!partnerLive(job.teamId, e.id)) {
+      try { removeTeamArea(e.dimension, job.teamId); } catch { /* already gone */ }
+    } else if (job.tickingArea) {
+      try { e.dimension.runCommand(`tickingarea remove crew_${job.id}`); } catch { /* personal fallback only */ }
+    }
+  } else if (job?.tickingArea) {
     try {
       e.dimension.runCommand(`tickingarea remove crew_${job.id}`);
     } catch {
       /* already gone */
     }
   }
-  const stNow = active.get(e.id)?.st ?? getJSON(e, "crew:state", undefined);
-  const keepDig = isDig(job) && stNow && !stNow.failed && stNow.i < job.geom.total;
+  const keepDig = !done && !leaving && isDig(job) && stNow && !stNow.failed && stNow.i < job.geom.total;
   if (keepDig) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
-  else if (isPlot(job) && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
+  else if (!done && !leaving && isPlot(job) && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
   if ((job?.type === "round" || job?.type === "supply") && !done && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
   if (job?.type === "smith" && !done && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
   const keepOn = keepDig || ((job?.type === "round" || job?.type === "supply") && !done) || (job?.type === "smith" && !done);
@@ -199,6 +222,7 @@ export function stopJob(e, why, done = false) {
   } catch {
     /* entity gone */
   }
+  return left;
 }
 
 /** The paused dig job, if any: what it is and how far along. @param {Entity} e */
@@ -219,6 +243,18 @@ export function pausedJob(e) {
 export function resumeJob(e, quiet = false) {
   const saved = getJSON(e, "crew:paused", undefined);
   if (!saved?.job || !saved?.st) return undefined;
+  // Pause-this-job resumes both. A night's sleep resumes each worker on their own.
+  if (saved.job.teamId) {
+    const t = teamByWorker(e.id);
+    if (t?.paused && t.id === saved.job.teamId) {
+      markPaused(t.id, false);
+      for (const m of t.members) {
+        if (m.id === e.id) continue;
+        const other = loadedWorkers().find((w) => w.id === m.id);
+        if (other && getJSON(other, "crew:paused", undefined)?.job?.teamId === t.id) resumeJob(other, quiet);
+      }
+    }
+  }
   stopJob(e, undefined); // ends a drop-off or come-here in progress
   setJSON(e, "crew:paused", undefined);
   const job = { ...saved.job, tickingArea: false };
@@ -274,11 +310,13 @@ export function statusText(e) {
     line += job.reason === "night" ? " Gets up at dawn (or pick Wake up)." : " Gets up once rested (or pick Wake up).";
     if (paused) line += paused.pct == null ? ` Its ${paused.name} is paused until it wakes.` : ` Its ${paused.name} (${paused.pct}%) is paused until it wakes.`;
   } else if (isPlot(job)) {
-    line = `${plotStatus(job, st)}`;
+    line = statusLine(e, job, st) ?? `${plotStatus(job, st)}`;
   } else if (job.type === "smith") {
     line = `${smithStatus(job, st)}. At ${where}.`;
   } else if (isEarthJob(job)) {
-    line = `${earthStatus(job, st)} At ${where}.`;
+    line = statusLine(e, job, st) ?? `${earthStatus(job, st)} At ${where}.`;
+  } else if (statusLine(e, job, st)) {
+    line = `${statusLine(e, job, st)} At ${where}.`;
   } else {
     const total = job.geom.total;
     const pct = Math.floor((100 * Math.min(st.i ?? 0, total)) / total);
@@ -391,6 +429,11 @@ export function startEngine() {
         continue;
       }
       try {
+        // stopJob may have cleared this worker earlier in the same tick (a teammate finished the job).
+        if (!getJSON(rt.e, "crew:job", undefined)) {
+          active.delete(rt.e.id);
+          continue;
+        }
         // a Hauler's round takes its own work area (and waits for one); tidying the depot needs none
         if (rt.job.type !== "round" && rt.job.type !== "tidy" && rt.job.type !== "supply") keepLoaded(rt);
         const glancing = rt.job.type !== "rest" && holdGlance(rt);
@@ -685,13 +728,17 @@ function shortStatus(e, job, st) {
   if (job.type === "rest") return st?.phase === "asleep" ? (getHome(e) ? "Asleep at home" : "Asleep") : "Going to bed";
   if (job.type === "come") return `Walking to ${job.target?.name ?? job.label}`;
   if (job.type === "drop_off") return `Dropping off at ${job.deposit.label}`;
-  if (isPlot(job)) return job.type === "forest" ? "Forest" : "Field";
+  if (isPlot(job)) return shortLine(job, st) ?? (job.type === "forest" ? "Forest" : "Field");
   if (isEarthJob(job)) {
+    const shared = shortLine(job, st);
+    if (shared) return shared;
     const total = job.geom?.total ?? 1;
     const pct = Math.floor((100 * Math.min(st?.i ?? 0, total)) / total);
     const label = { flatten: "Flatten", fill: "Fill", clear_site: "Build site", trench: "Trench", moat: "Moat", terrace: "Terrace", path: "Path" }[/** @type {string} */ (job.type)] ?? "Earthworks";
     return `${label} ${pct}%${st?.phase === "need_fill" ? ", waiting for fill" : ""}`;
   }
+  const shared = shortLine(job, st);
+  if (shared) return shared;
   const total = job.geom?.total ?? 1;
   const pct = Math.floor((100 * Math.min(st?.i ?? 0, total)) / total);
   const label = job.type === "quarry" ? "Quarry" : job.type === "prospect" ? "Prospect" : "Branch mine";
@@ -700,6 +747,7 @@ function shortStatus(e, job, st) {
 
 /** Resumes saved jobs on workers that just loaded (after a restart or when a player comes back). */
 function adopt() {
+  try { scrub(world.getDimension("minecraft:overworld")); } catch { /* no overworld yet */ }
   for (const e of loadedWorkers()) {
     migrateRole(e); // workers made before the Digger/Miner split become Diggers (once)
     syncRole(e); // workers made before skins existed pick theirs up here
@@ -716,6 +764,10 @@ function adopt() {
 
 /** Keeps the chunks around a working worker loaded with a small ticking area that follows it. @param {Runtime} rt */
 function keepLoaded(rt) {
+  if (rt.job?.teamId) {
+    keepTeamLoaded(rt);
+    return;
+  }
   if (--rt.areaIn > 0) return;
   rt.areaIn = 40;
   const at = floorV(rt.e.location);
@@ -795,8 +847,15 @@ function stepDig(rt) {
   const { e, job, st } = rt;
   const inv = /** @type {Container} */ (e.getComponent("minecraft:inventory")?.container);
   if (!inv) throw new Error("worker has no inventory");
+  if (job.teamId) syncDeposit(rt);
   switch (st.phase) {
     case "entrance": {
+      // The lead builds the one entrance. A helper waits beside it.
+      if (job.teamId && !isLead(job.teamId, e.id)) {
+        st.entranceDone = true;
+        st.phase = "travel_in";
+        return;
+      }
       const home = getHome(e);
       const built = buildEntrance(e.dimension, e, job, home, true);
       if (!built.ok) {
@@ -808,6 +867,7 @@ function stepDig(rt) {
       st.entranceDone = true;
       setJSON(e, "crew:job", job);
       emit(e, "entrance", { name: job.mineName, decorative: !!job.decorative, chest: fmt(job.deposit), note: built.message }, built.message);
+      if (job.teamId) markEntrance(job.teamId, job.deposit);
       st.phase = "travel_in";
       return;
     }
@@ -828,6 +888,11 @@ function stepDig(rt) {
     }
     case "travel_in": {
       e.setProperty("crew:anim", rt.walk?.path ? 1 : 0);
+      if (job.type === "prospect" && job.teamId && !isLead(job.teamId, e.id) && !entranceReady(job.teamId)) {
+        const spot = besideEntrance(job);
+        if (walkTo(rt, spot, 2.2, false, false, true) === "arrived") st.cool = 10;
+        return;
+      }
       // clearing above first: the corner may be buried under the hill, so head for the ground on top of it
       if (job.geom.pre && st.i < job.geom.pre && !st.entry) {
         const a = job.geom.anchor;
@@ -843,6 +908,7 @@ function stepDig(rt) {
     }
     case "to_deposit": {
       e.setProperty("crew:anim", rt.walk?.path ? 1 : 0);
+      if (job.teamId) holdClaim(job.teamId, e.id, true);
       if (walkTo(rt, job.deposit, 2.6, true) !== "arrived") return;
       const r = deposit(e, job, inv);
       if (r !== "ok") {
@@ -890,6 +956,7 @@ function stepDig(rt) {
       return;
     }
     case "fetch_tool": {
+      if (job.teamId) holdClaim(job.teamId, e.id, true);
       // walk to the home chest for the tool it saw there, then back to work
       const home = getHome(e);
       if (!home?.chest) {
@@ -965,6 +1032,7 @@ function work(rt, inv) {
     st.stage = 0;
     if (st.grav && (st.regrav ?? 0) < 16) st.regrav = (st.regrav ?? 0) + 1; // sand or gravel was above: check this step again
     else {
+      if (job.teamId) passIndex(job.teamId, st.i);
       st.i++;
       st.regrav = 0;
       progress(rt);
@@ -972,6 +1040,20 @@ function work(rt, inv) {
   }
 
   if (!st.stage) {
+    if (job.teamId && (job.type === "quarry" || job.type === "prospect") && !(st.q?.length)) {
+      const gate = job.type === "quarry" ? quarryCursor(rt) : prospectCursor(rt);
+      if (gate.action === "wait") {
+        if (job.type === "prospect" && !isLead(job.teamId, e.id)) {
+          const spot = besideEntrance(job);
+          st.stand = spot;
+          if (dist(floorV(e.location), spot) > 3) { st.phase = "return"; return; }
+        }
+        st.cool = 10;
+        return;
+      }
+      if (gate.action === "finish") return closeTeamJob(rt);
+      if (gate.action === "run") st.i = gate.index;
+    }
     if (job.type === "prospect") {
       let n = 0;
       while (n < 64 && st.i < job.geom.total) {
@@ -1049,6 +1131,7 @@ function work(rt, inv) {
       if (patchStair(rt, s.keep, inv, k) === "unloaded") st.wait = "chunk not loaded";
       else {
         if (s.torch) placeTorch(rt, inv, up(s.keep));
+        if (job.teamId) passIndex(job.teamId, st.i);
         st.i++;
       }
       return;
@@ -1331,7 +1414,13 @@ function lookForOre(rt, c) {
     if (job.type === "prospect" && (inProspectPlan(job.geom, q) || prospectBlocked(job, q))) continue;
     if ((st.vn ?? 0) + st.q.filter((/** @type {any} */ x) => x.v).length >= VEIN_MAX) return;
     const b = dim.getBlock(q);
-    if (b && ORE.test(b.typeId)) st.q.push({ ...q, v: 1 });
+    if (b && ORE.test(b.typeId)) {
+      if (job.type === "prospect" && job.teamId) {
+        if (veinOwner(job.teamId, q, rt.e.id)) continue;
+        if (!claimVein(job.teamId, rt.e.id, q, dim, job)) continue;
+      }
+      st.q.push({ ...q, v: 1 });
+    }
   }
 }
 
@@ -1480,6 +1569,9 @@ function mineCell(rt, c, inv, k, dry) {
   const above = dim.getBlock({ x: c.x, y: c.y + 1, z: c.z });
   const grav = !!above && GRAVITY.test(above.typeId);
   dim.setBlockType(c, "minecraft:air");
+  if (job.teamId && noteDug(job.teamId, e.id, c)) {
+    /* the other worker already broke this cell: the clash bit is on the team */
+  }
   noteWork(e, "blocks", 1);
   if (ORE.test(id)) {
     noteWork(e, "finds", 1);
@@ -1489,8 +1581,14 @@ function mineCell(rt, c, inv, k, dry) {
     }
   }
   if (job.type === "prospect" && job.quotaOre && oreMatches(job.quotaOre, id)) {
-    st.quotaGot = (st.quotaGot ?? 0) + 1;
-    if (job.quota && st.quotaGot >= job.quota) st.quotaHit = true;
+    if (job.teamId) {
+      const r = addQuota(job.teamId);
+      st.quotaGot = r.got;
+      if (r.hit) st.teamQuota = true;
+    } else {
+      st.quotaGot = (st.quotaGot ?? 0) + 1;
+      if (job.quota && st.quotaGot >= job.quota) st.quotaHit = true;
+    }
   }
   for (const drop of drops) {
     const keep = job.keep === "all" || (job.keep === "valuables" && VALUABLE.test(drop.typeId));
@@ -1727,8 +1825,41 @@ function noteFind(rt, kind, at) {
 }
 
 /** @param {Runtime} rt */
+/** Stops a shared dig once, from the worker who finished the last piece. @param {Runtime} rt */
+function closeTeamJob(rt) {
+  const id = rt.job.teamId;
+  if (!id) return finish(rt);
+  if (!isClosed(id) && otherHolds(id, rt.e.id)) {
+    rt.st.cool = 10;
+    return;
+  }
+  if (isClosed(id) || !tryClose(id)) {
+    if (rt.job.geom) rt.st.i = rt.job.geom.total;
+    stopJob(rt.e, undefined, true);
+    return;
+  }
+  const members = teamByWorker(rt.e.id)?.members ?? [];
+  for (const m of members) {
+    if (m.id === rt.e.id) continue;
+    const other = loadedWorkers().find((w) => w.id === m.id);
+    if (!other) continue;
+    const ort = active.get(other.id);
+    if (ort?.job?.geom) ort.st.i = ort.job.geom.total;
+    stopJob(other, undefined, true);
+  }
+  if (rt.job.geom) rt.st.i = rt.job.geom.total;
+  rt.st.quotaHit = !!rt.st.teamQuota;
+  finish(rt);
+}
+
 function progress(rt) {
   const { st, job, e } = rt;
+  if (job.teamId && job.geom?.total) {
+    const pct = job.type === "quarry" ? quarryPct(job, e.dimension) : Math.floor((100 * Math.min(job.geom.total, passedCount(job.teamId))) / job.geom.total);
+    const mark = progressMark(job.teamId, pct);
+    if (mark !== undefined) emit(e, "progress", { ...eventFields(job), percent: mark, step: st.i, total: job.geom.total }, `${mark}% done.`);
+    return;
+  }
   const total = job.geom.total;
   const pct = Math.floor((100 * st.i) / total);
   if (pct >= (st.pct ?? 0) + 10) {
@@ -1793,7 +1924,7 @@ function finish(rt) {
   if (st.skipTotal) setJSON(e, "crew:skipped", { job: job.id, total: st.skipTotal, counts: st.skipCount, blocks: st.skipped });
   const veins = st.veins ? ` Dug ${st.veins} ore block${st.veins === 1 ? "" : "s"} out of the walls.` : "";
   const torches = st.torches ? ` Placed ${st.torches} torch${st.torches === 1 ? "" : "es"}.` : "";
-  emit(e, "job_done", { mode: job.type, steps: job.geom.total, finds: st.finds.length, skipped: st.skipTotal ?? 0, ore_from_walls: st.veins ?? 0, torches: st.torches ?? 0, stop: job.type === "prospect" ? (st.quotaHit ? "quota" : "mined_out") : undefined },
+  emit(e, "job_done", { ...eventFields(job), mode: job.type, steps: job.geom.total, finds: st.finds.length, skipped: st.skipTotal ?? 0, ore_from_walls: st.veins ?? 0, torches: st.torches ?? 0, stop: job.type === "prospect" ? (st.quotaHit || st.teamQuota ? "quota" : "mined_out") : undefined },
     `finished ${what}.${why} ${st.finds.length} finds reported.${veins}${torches}${skipped}`);
   stopJob(e, undefined);
 }
@@ -2091,6 +2222,17 @@ function blink(rt, target) {
 /** What hauler.js needs from the engine (passed in, so hauler.js doesn't import this module). */
 const haulCtx = { walkTo, stopJob, startRest, startJob, resumeJob };
 const smithCtx = { walkTo, stopJob, startRest };
+
+/** Writes a team id onto the live job and the saved copy. @param {Entity} e @param {string} teamId */
+export function tagTeam(e, teamId) {
+  const rt = active.get(e.id);
+  const job = rt?.job ?? getJSON(e, "crew:job", undefined);
+  if (!job) return undefined;
+  job.teamId = teamId;
+  if (rt) rt.job = job;
+  setJSON(e, "crew:job", job);
+  return job;
+}
 
 export const isWorking = (/** @type {Entity} */ e) => active.has(e.id) || !!e.getDynamicProperty("crew:job");
 export { meta };

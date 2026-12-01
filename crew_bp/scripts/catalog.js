@@ -250,6 +250,16 @@ export const JOBS = {
       at: { type: "vec3", required: true, description: "The sieve block (chest on top is the input, chest underneath is the output)." },
     },
   },
+  join: {
+    description: "Join the shareable job of another worker of the same role (a quarry, earthworks, a forest, a field, or a prospect). The team cap is 2. The named worker is the helper.",
+    params: {
+      lead: { type: "string", description: "Name of the worker already on the job. Defaults to the worker the Survey Stake is linked to." },
+    },
+  },
+  leave: {
+    description: "Leave a shared job. The other worker keeps going. If this worker is not on a team, say so and do nothing else.",
+    params: {},
+  },
 };
 /** v0.1 name, still accepted. */
 const ALIASES = { mine_area: "quarry" };

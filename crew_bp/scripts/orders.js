@@ -5,7 +5,8 @@ import { JOBS, roleRefusal, roleTakes, validate } from "./catalog.js";
 import { fmt, getJSON, setJSON } from "./util.js";
 import { getRegistry, resolvePlace } from "./store.js";
 import { canCommand, findWorker, loadedWorkers, meta, roleOf } from "./workers.js";
-import { isResting, keepUp, pausedJob, resumeJob, startJob, stopJob, statusText } from "./runner.js";
+import { isResting, keepUp, pausedJob, resumeJob, startJob, stopJob, statusText, tagTeam } from "./runner.js";
+import { TEAM_MAX, addMember, cloneJob, ensureTeam, isShareable, jobLabel, markPaused, teamByWorker } from "./team.js";
 import { SIEVE, linkSieve, pauseSieve, resumeSieve, sieveStatusLine } from "./sift.js";
 import { FORGE, linkForge, smithStatusLine } from "./smith.js";
 import { bedAt, bedClaimedBy, bedSafety, bedside, chestNear, getHome, setHome } from "./life.js";
@@ -75,7 +76,12 @@ function dispatchOne(by, order) {
       // a stopped Hauler starts no rounds by itself until Continue or Do a round now
       if (hauler) e.setDynamicProperty("crew:haulOff", true);
       if (roleOf(e) === "Smith") e.setDynamicProperty("crew:smithOff", true);
-      stopJob(e, `stopped by ${by.name}.`);
+      const crew = teamByWorker(e.id);
+      if (order.teamPause && crew && crew.members.length > 1) return pauseTeamJob(by, e);
+      if (crew && crew.members.length > 1 && !crew.paused) e.setDynamicProperty("crew:teamLeave", 1);
+      else if (crew) markPaused(crew.id, true);
+      const info = stopJob(e, `stopped by ${by.name}.`);
+      if (info && !info.last) return { ok: true, message: `${info.name} left the ${jobLabel(info.type)}; ${info.other} is still on it (${info.pct}%).` };
       return { ok: true, message: `${m.name} stopped.` };
     case "set_home": {
       const dim = e.dimension;
@@ -346,9 +352,70 @@ function dispatchOne(by, order) {
       startJob(e, r.job);
       return { ok: true, message: r.message };
     }
+    case "join": {
+      const leadName = String(p.lead ?? "").trim();
+      if (!leadName) return { ok: false, message: `Which job should ${m.name} join? Name the lead, or link your Survey Stake to them.` };
+      if (leadName.toLowerCase() === m.name.toLowerCase()) return { ok: false, message: `${m.name} can't join their own job.` };
+      const lead = findWorker(leadName);
+      if (!lead) return { ok: false, message: `No worker called '${leadName}'.` };
+      const lm = meta(lead);
+      if (!canCommand(by, lm)) return { ok: false, message: `${lm.name} only takes orders from ${lm.ownerName} and the players they allow.` };
+      let live = getJSON(lead, "crew:job", undefined);
+      const paused = getJSON(lead, "crew:paused", undefined);
+      if ((!live || live.type === "rest" || !isShareable(live.type)) && isShareable(paused?.job?.type)) {
+        resumeJob(lead);
+        live = getJSON(lead, "crew:job", undefined);
+      }
+      if (!live || !isShareable(live.type)) return { ok: false, message: `${lm.name} isn't on a job a helper can join.` };
+      if (!roleTakes(live.type, roleOf(e))) return { ok: false, message: roleRefusal(m.name, roleOf(e), live.type) };
+      const busy = getJSON(e, "crew:job", undefined);
+      if (busy && busy.type !== "rest" && busy.teamId !== live.teamId) return { ok: false, message: `${m.name} is busy. Stop that job before they join ${lm.name}.` };
+      const existing = live.teamId ? teamByWorker(lead.id) : undefined;
+      if (existing && existing.members.length >= TEAM_MAX && !existing.members.some((/** @type {{id:string}} */ mem) => mem.id === e.id)) {
+        return { ok: false, message: "This job already has two workers." };
+      }
+      if (existing?.members.some((/** @type {{id:string}} */ mem) => mem.id === e.id)) return { ok: true, message: `${m.name} is already helping ${lm.name}.` };
+      const st = getJSON(lead, "crew:state", {});
+      const t = ensureTeam(lead, live, st);
+      const tagged = tagTeam(lead, t.id) ?? live;
+      const id = newId();
+      if (!addMember(t, e, id)) return { ok: false, message: "This job already has two workers." };
+      startJob(e, cloneJob(tagged, id, t.id));
+      return { ok: true, message: `${m.name} is helping ${lm.name} with the ${jobLabel(live.type)}.` };
+    }
+    case "leave": {
+      const crew = teamByWorker(e.id);
+      if (!crew) return { ok: true, message: `${m.name} isn't on a team.` };
+      if (crew.members.length > 1) e.setDynamicProperty("crew:teamLeave", 1);
+      else markPaused(crew.id, true);
+      const info = stopJob(e, `${m.name} left the team.`);
+      if (info && !info.last) return { ok: true, message: `${info.name} left the ${jobLabel(info.type)}; ${info.other} is still on it (${info.pct}%).` };
+      return { ok: true, message: `${m.name} left the ${jobLabel(crew.type)}.` };
+    }
     default:
       return { ok: false, message: `${v.job} isn't wired up yet.` };
   }
+}
+
+/**
+ * Pauses every member of a pair and keeps the team together.
+ * @param {Commander} by
+ * @param {import("@minecraft/server").Entity} e
+ */
+export function pauseTeamJob(by, e) {
+  const t = teamByWorker(e.id);
+  if (!t || t.members.length < 2) return { ok: false, message: `${meta(e).name} isn't sharing a job.` };
+  markPaused(t.id, true);
+  /** @type {string[]} */
+  const names = [];
+  for (const mem of t.members) {
+    const ent = loadedWorkers().find((w) => w.id === mem.id);
+    names.push(mem.name);
+    if (!ent) continue;
+    const job = getJSON(ent, "crew:job", undefined);
+    if (job?.teamId === t.id) stopJob(ent, `paused by ${by.name}.`);
+  }
+  return { ok: true, message: `Paused the ${jobLabel(t.type)} for ${names.join(" and ")}.` };
 }
 
 /** What players see for each settlement order (job names, plus the bell). */
@@ -383,7 +450,7 @@ export function orderSettlement(by, s, what, role = "all") {
     const w = loaded.get(r.id);
     const workerRole = w ? roleOf(w) : seen[r.id]?.role;
     if (role !== "all" && workerRole !== role) continue;
-    const order = { worker: r.name, job, params };
+    const order = { worker: r.name, job, params, teamPause: what === "stop" };
     if (!w) {
       queueOrder(r.id, by, order);
       queued++;

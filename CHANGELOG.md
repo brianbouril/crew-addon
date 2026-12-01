@@ -5,6 +5,7 @@ turns it into that version's section.
 
 ## Unreleased
 
+- **Teamwork.** Two workers of the same role can share one staked job: a quarry, earthworks (flatten, fill, a build site, a trench, a moat, a terrace, or a path), a prospecting claim, a forest, or a field. Start it with the linked worker as you do now, then add one helper from the confirm screen or from Add a helper on that worker's menu. They split the work and keep going if one of them stops or runs out of tools. At night they both go home and pick it up together in the morning. `/crew:join`, `/crew:leave`.
 - **Digger earthworks.** With the Survey Stake, Level this ground (flatten, fill holes,
   clear a build site, or terrace a hillside), Dig a trench or moat, or Lay a path. The
   Digger levels the staked patch to the height you stood on, cuts a hillside into stepped

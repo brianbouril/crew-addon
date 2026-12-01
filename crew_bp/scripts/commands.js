@@ -5,7 +5,7 @@ import { KEEP, QUOTA_ORES, catalogText, toolSchemas } from "./catalog.js";
 import { b64decode, fmt, onlinePlayer, setJSON, tell } from "./util.js";
 import { getPlaces, canUsePlace, removePlace, savePlace, getRegistry } from "./store.js";
 import { canCommand, canManage, dismissWorker, findWorker, later, loadedWorkers, meta, renameWorker, spawnWorker } from "./workers.js";
-import { getPlan, giveStake, planOrder } from "./marker.js";
+import { getPlan, giveStake, linkedWorker, planOrder } from "./marker.js";
 import { openMenu } from "./ui.js";
 import { openGuide } from "./guide.js";
 import { dispatch } from "./orders.js";
@@ -250,6 +250,22 @@ export function registerCommands(reg) {
 
   cmd(reg, { name: "crew:halt", description: "Stop a worker's job.", permissionLevel: ANY, mandatoryParameters: [{ name: "worker", type: T.String }] },
     (by, worker) => order(by, { worker, job: "stop", params: {} }));
+
+  cmd(reg, { name: "crew:join", description: "Send a worker to help the lead's shared job.", permissionLevel: ANY,
+    mandatoryParameters: [{ name: "helper", type: T.String }],
+    optionalParameters: [{ name: "lead", type: T.String }] },
+    (by, helper, lead) => {
+      let who = lead;
+      if (!who && by.player) {
+        const linked = linkedWorker(by.player);
+        if (linked) who = meta(linked).name;
+      }
+      order(by, { worker: helper, job: "join", params: { lead: who } });
+    });
+
+  cmd(reg, { name: "crew:leave", description: "Take a worker off a shared job. The other keeps working.", permissionLevel: ANY,
+    mandatoryParameters: [{ name: "worker", type: T.String }] },
+    (by, worker) => order(by, { worker, job: "leave", params: {} }));
 
   cmd(reg, { name: "crew:continue", description: "Continue a worker's stopped dig or sifting where it left off.", permissionLevel: ANY, mandatoryParameters: [{ name: "worker", type: T.String }] },
     (by, worker) => order(by, { worker, job: "resume", params: {} }));

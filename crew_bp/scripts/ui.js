@@ -3,9 +3,9 @@
 // Everyone else sees status only.
 import { CommandPermissionLevel, world } from "@minecraft/server";
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
-import { KEEP, PLOT_MAX, QUOTA_ORES, roleRefusal } from "./catalog.js";
+import { KEEP, PLOT_MAX, QUOTA_ORES, roleRefusal, roleTakes } from "./catalog.js";
 import { isEarth } from "./earthworks.js";
-import { SETTLEMENT_ORDERS, dispatch, orderSettlement } from "./orders.js";
+import { SETTLEMENT_ORDERS, dispatch, orderSettlement, pauseTeamJob } from "./orders.js";
 import { depthLabel, getPlan, giveStake, hasStake, planOrder, planText, updatePlan } from "./marker.js";
 import { countItem, isResting, isWorking, pausedJob, statusText, stopJob, wakeUp } from "./runner.js";
 import { canUsePlace, getPlaces } from "./store.js";
@@ -24,6 +24,7 @@ import { SIEVE, linkedSieve, pausedSieve, sieveStatusLine } from "./sift.js";
 import { FORGE, smithStatusLine } from "./smith.js";
 import { DEFAULTS, MAX_SIDE, MAX_TRUNK_WIDTH } from "./catalog.js";
 import { profileText, rerollTraits } from "./character.js";
+import { helperChoices, isShareable, joinable, onDismiss, teamByWorker } from "./team.js";
 
 /**
  * @typedef {import("@minecraft/server").Player} Player
@@ -105,6 +106,11 @@ export async function openMenu(p, e) {
   if (roleOf(e) === "Sifter") b.push(["Sift the sieve I'm looking at", () => siftLooking(p, by, e)]);
   if (roleOf(e) === "Smith") b.push(["Work the forge I'm looking at", () => smithLooking(p, by, e)]);
   b.push(["Come here", () => say(p, dispatch(by, { worker: m.name, job: "come", params: {} }))]);
+  const crew = teamByWorker(e.id);
+  const shareLive = isShareable(String(getJSON(e, "crew:job", undefined)?.type ?? "")) || isShareable(String(getJSON(e, "crew:paused", undefined)?.job?.type ?? ""));
+  if (shareLive && (!crew || crew.members.length < 2)) b.push(["Add a helper", () => addHelperMenu(p, by, e)]);
+  if (!getJSON(e, "crew:job", undefined) && joinable(by, e).some((j) => roleTakes(j.type, roleOf(e)))) b.push(["Join a job", () => joinJobMenu(p, by, e)]);
+  if (crew && crew.members.length >= 2) b.push(["Pause this job", () => say(p, pauseTeamJob(by, e))]);
   if ((isWorking(e) || linkedSieve(e)) && !resting) b.push(["Stop", () => stopMenu(p, by, e)]);
   const n = carried(e).reduce((a, x) => a + x.item.amount, 0);
   if (n > 0) {
@@ -257,6 +263,28 @@ async function dropOff(p, by, e) {
 }
 
 /** @param {Player} p @param {Commander} by @param {Entity} e */
+/** @param {Player} p @param {Commander} by @param {Entity} e */
+function addHelperMenu(p, by, e) {
+  const m = meta(e);
+  const list = helperChoices(by, e);
+  if (!list.length) return tell(p, `No idle ${roleOf(e)} to add. A helper has to be free, the same role, and someone you can command.`);
+  /** @type {[string, () => any][]} */
+  const buttons = list.map((h) => [h.name, () => say(p, dispatch(by, { worker: h.name, job: "join", params: { lead: m.name } }))]);
+  buttons.push(["Cancel", () => {}]);
+  return menu(p, `Add a helper to ${m.name}`, "Pick one worker. A job can have two.", buttons);
+}
+
+/** @param {Player} p @param {Commander} by @param {Entity} e */
+function joinJobMenu(p, by, e) {
+  const m = meta(e);
+  const list = joinable(by, e).filter((j) => roleTakes(j.type, roleOf(e)));
+  if (!list.length) return tell(p, `${m.name} has no shared job to join.`);
+  /** @type {[string, () => any][]} */
+  const buttons = list.map((j) => [`${j.name}'s ${j.type}`, () => say(p, dispatch(by, { worker: m.name, job: "join", params: { lead: j.name } }))]);
+  buttons.push(["Cancel", () => {}]);
+  return menu(p, `${m.name}: join a job`, "Pick the worker who is already on it.", buttons);
+}
+
 function stopMenu(p, by, e) {
   const m = meta(e);
   return menu(p, `Stop ${m.name}?`, "It saves its progress either way.", [
@@ -354,9 +382,9 @@ async function earthMenu(p, by, e) {
   return digForm(p, by, e, modes[r.selection]);
 }
 
-/** @param {Player} p @param {Commander} by @param {Entity} e @param {"quarry"|"branch"|"forest"|"field"|"flatten"|"fill"|"clear_site"|"trench"|"moat"|"terrace"|"path"} mode */
-export async function digForm(p, by, e, mode) {
-  if (isEarth(mode)) return earthStart(p, by, e, mode);
+/** @param {Player} p @param {Commander} by @param {Entity} e @param {"quarry"|"branch"|"forest"|"field"|"flatten"|"fill"|"clear_site"|"trench"|"moat"|"terrace"|"path"} mode @param {string} [helperName] */
+export async function digForm(p, by, e, mode, helperName) {
+  if (isEarth(mode)) return earthStart(p, by, e, mode, helperName);
   const m = meta(e);
   const plan = getPlan(p);
   const label = mode === "quarry" ? "quarry" : mode === "forest" ? "forest" : mode === "field" ? "field" : "branch mine";
@@ -410,11 +438,12 @@ export async function digForm(p, by, e, mode) {
   const o = planOrder(now);
   const res = dispatch(by, { worker: m.name, job: o.job, params: { ...o.params, deposit: deps[Number(tail[0])].value, keep: KEEP[Number(tail[1])] } });
   say(p, res);
+  if (res.ok && helperName) say(p, dispatch(by, { worker: helperName, job: "join", params: { lead: m.name } }));
   if (res.ok) tell(p, `Plan: ${planText(now)}`);
 }
 
-/** Start a confirmed earthworks plan. A path may skip the deposit chest. @param {Player} p @param {Commander} by @param {Entity} e @param {string} mode */
-async function earthStart(p, by, e, mode) {
+/** Start a confirmed earthworks plan. A path may skip the deposit chest. @param {Player} p @param {Commander} by @param {Entity} e @param {string} mode @param {string} [helperName] */
+async function earthStart(p, by, e, mode, helperName) {
   const m = meta(e);
   if (roleOf(e) !== "Digger") return tell(p, roleRefusal(m.name, roleOf(e), mode));
   const word = EARTH_WORD[/** @type {keyof typeof EARTH_WORD} */ (mode)] ?? mode;
@@ -440,7 +469,9 @@ async function earthStart(p, by, e, mode) {
     const i = Number(r.formValues[0]);
     if (i > 0) params.deposit = deps[i - 1].value;
   } else params.deposit = deps[Number(r.formValues[0])].value;
-  say(p, dispatch(by, { worker: m.name, job: o.job, params }));
+  const res = dispatch(by, { worker: m.name, job: o.job, params });
+  say(p, res);
+  if (res.ok && helperName) say(p, dispatch(by, { worker: helperName, job: "join", params: { lead: m.name } }));
 }
 
 /**
@@ -603,6 +634,7 @@ async function dismissForm(p, e) {
   const m = meta(e);
   await menu(p, `Dismiss ${m.name}?`, `${m.name} stops work and drops its tools, everything it carries, and its barrel and pumpkin.`, [
     ["Dismiss", () => {
+      onDismiss(e.id);
       stopJob(e, undefined);
       dismissWorker(e);
       tell(p, `${m.name} dismissed.`);

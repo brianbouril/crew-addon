@@ -21,6 +21,17 @@ server, which runs as SYSTEM: `C:\Windows\System32\config\systemprofile\AppData\
 
 ## Next release (0.4.1, unreleased)
 
+**Teamwork** (feat/teamwork; mock-tested, needs a playtest)
+- [ ] TW1. Confirm a small quarry with a linked Digger. Use "Start with Alice and a helper…" and pick a second idle Digger. Both walk in and dig different blocks. The status on either names both and shows one shared percent. The pit finishes with no undug cell and no two workers on the same block.
+- [ ] TW2. Start the same quarry with the lead alone, then mid-job use Add a helper. The new one takes only what is left. A third worker, from the menu or `/crew:join`, is refused with the cap of 2 named in the message.
+- [ ] TW3. Stop one helper mid-quarry. They go idle; the other finishes, including the strip the helper had started. Pause this job on the remaining pair (start a fresh pair if the first helper already left): both stop together; Continue on the other member starts them both again.
+- [ ] TW4. Reload mid-job (leave the area and come back, or restart the world). Both workers are still on the same quarry, do not retrace finished cells, and do not claim the same column.
+- [ ] TW5. One helper runs out of tools mid-job, walks to the chest, and comes back to the same strip. The partner does not take it while they are away. At dusk both go home; in the morning they resume the same job together.
+- [ ] TW6. A Miner is refused from Add a helper, Join a job, and `/crew:join` on a Digger's quarry, with the Digger named in the usual role message. `/crew:leave` on a helper takes only that helper off.
+- [ ] TW7. Two Woodcutters on one staked forest: they never cut the same tree; one stopped mid-tree, the other finishes the remaining blocks and replants; the plot keeps going the next day. Two Farmers on one field: they never till or water the same tile, and a water channel is placed once.
+- [ ] TW8. Two Miners on one short prospect (home or a staked start): one wooden entrance (or one player-placed chest) and one sign; they take opposite-side branches and never stand in the same tunnel; a vein one of them opens is not also dug by the other; a small quota ends the job once for both; the bed and home column are untouched. Stop the lead mid-mine: the helper may finish the shaft and the leftover branches.
+- [ ] TW9. `tickingarea list` shows one `crew_team_*` area for the job (or unique per-worker fallbacks if the shared box cannot be placed). When the job is done, those names are gone. A second pair (or a solo worker) prospecting far away at the same time still gets an area if one is free.
+
 **Digger earthworks** (feat/earthworks; mock-tested, needs a playtest)
 - [ ] EW1. Stake Level this ground > Flatten on a small bumpy patch; confirm; start with a linked Digger. The pad finishes at the height you stood on.
 - [ ] EW2. Same stake, Fill holes: pits fill, bumps stay.

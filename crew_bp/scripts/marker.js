@@ -15,6 +15,7 @@ import { PAGES, openGuide } from "./guide.js";
 import { canCommand, loadedWorkers, meta, roleOf } from "./workers.js";
 import { roleRefusal } from "./catalog.js";
 import { digForm, openMenu, whoIs } from "./ui.js";
+import { helperChoices } from "./team.js";
 import { dispatch } from "./orders.js";
 import { bedAt, bedSafety, chestNear, getHome } from "./life.js";
 import { savePlace } from "./store.js";
@@ -442,11 +443,12 @@ async function planActions(p, tapped) {
         }
         if (e) {
           const m = meta(e);
-          const go = await show(p, new ActionFormData().title("Plan confirmed").body(`Start this mine with ${m.name} now?`).button(`Start it with ${m.name}`).button("Not yet"));
-          if (go?.selection === 0) {
+          await confirmWithHelper(p, e, `Start this mine with ${m.name} now?`, async (helper) => {
             const o = planOrder(/** @type {Plan} */ (getPlan(p)));
-            say(p, dispatch(whoIs(p), { worker: m.name, job: o.job, params: o.params }));
-          }
+            const res = dispatch(whoIs(p), { worker: m.name, job: o.job, params: o.params });
+            say(p, res);
+            if (res.ok && helper) say(p, dispatch(whoIs(p), { worker: helper, job: "join", params: { lead: m.name } }));
+          });
         } else tell(p, "Plan confirmed. Link a Miner with the stake, then confirm again to start it.");
         return;
       }
@@ -459,8 +461,7 @@ async function planActions(p, tapped) {
       if (e) {
         const m = meta(e);
         const label = isEarth(plan.mode) ? "Earthworks" : plan.mode === "forest" ? "Forest" : plan.mode === "field" ? "Field" : "Quarry";
-        const go = await show(p, new ActionFormData().title("Plan confirmed").body(`Start this with ${m.name} now?`).button(`Start it with ${m.name}`).button("Not yet"));
-        if (go?.selection === 0) return digForm(p, whoIs(p), e, plan.mode);
+        return confirmWithHelper(p, e, `Start this with ${m.name} now?`, (helper) => digForm(p, whoIs(p), e, plan.mode, helper));
         tell(p, `Plan confirmed. Tap the air with the stake for ${m.name}'s orders, then pick ${label}.`);
         return;
       }
@@ -512,8 +513,36 @@ async function pathActions(p, plan) {
   if (e && roleOf(e) !== "Digger") return tell(p, `Plan confirmed. ${roleRefusal(meta(e).name, roleOf(e), "path")}`);
   if (!e) return tell(p, "Plan confirmed. Link a Digger with the stake, then confirm again to start it, or pick Earthworks in its menu.");
   const m = meta(e);
-  const go = await show(p, new ActionFormData().title("Path confirmed").body(`Lay this path with ${m.name} now?`).button(`Start it with ${m.name}`).button("Not yet"));
-  if (go?.selection === 0) return digForm(p, whoIs(p), e, "path");
+  return confirmWithHelper(p, e, `Lay this path with ${m.name} now?`, (helper) => digForm(p, whoIs(p), e, "path", helper));
+}
+
+/**
+ * Confirm screen. The linked worker leads. A second button lists one idle helper of the same role.
+ * @param {import("@minecraft/server").Player} p
+ * @param {import("@minecraft/server").Entity} e
+ * @param {string} body
+ * @param {(helper?: string) => any} start
+ */
+async function confirmWithHelper(p, e, body, start) {
+  const m = meta(e);
+  const helpers = helperChoices(whoIs(p), e);
+  const form = new ActionFormData().title("Plan confirmed").body(body).button(`Start it with ${m.name}`);
+  if (helpers.length) form.button(`Start with ${m.name} and a helper…`);
+  form.button("Not yet");
+  const go = await show(p, form);
+  if (!go || go.selection === undefined) return;
+  const later = helpers.length ? 2 : 1;
+  if (go.selection === later) {
+    tell(p, `Plan confirmed. Tap the air with the stake for ${m.name}'s orders when you want to start it.`);
+    return;
+  }
+  if (go.selection === 0) return start();
+  const pick = new ActionFormData().title("Add a helper").body("Pick one worker. The linked worker leads.");
+  for (const h of helpers) pick.button(h.name);
+  pick.button("Cancel");
+  const r = await show(p, pick);
+  if (r?.selection === undefined || r.selection >= helpers.length) return;
+  return start(helpers[r.selection].name);
 }
 
 /** Asks for the sizes of a plan; edits it in place. @param {import("@minecraft/server").Player} p @param {Plan} plan */
