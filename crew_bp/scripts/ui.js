@@ -25,6 +25,7 @@ import { FORGE, smithStatusLine } from "./smith.js";
 import { DEFAULTS, MAX_SIDE, MAX_TRUNK_WIDTH } from "./catalog.js";
 import { profileText, rerollTraits } from "./character.js";
 import { helperChoices, isShareable, joinable, onDismiss, teamByWorker } from "./team.js";
+import { skippedSummary } from "./loose.js";
 
 /**
  * @typedef {import("@minecraft/server").Player} Player
@@ -98,6 +99,7 @@ export async function openMenu(p, e) {
   }
   if (roleOf(e) === "Miner") {
     b.push(["Prospect", () => prospectForm(p, by, e)]);
+    b.push(["Scout", () => scoutForm(p, by, e)]);
     if (!hasStake(p)) b.push(["Get a Survey Stake", () => tell(p, giveStake(p))]);
   }
   if (roleOf(e) === "Woodcutter") b.push(["Forest", () => digForm(p, by, e, "forest")]);
@@ -105,6 +107,8 @@ export async function openMenu(p, e) {
   if ((roleOf(e) === "Woodcutter" || roleOf(e) === "Farmer") && !hasStake(p)) b.push(["Get a Survey Stake", () => tell(p, giveStake(p))]);
   if (roleOf(e) === "Sifter") b.push(["Sift the sieve I'm looking at", () => siftLooking(p, by, e)]);
   if (roleOf(e) === "Smith") b.push(["Work the forge I'm looking at", () => smithLooking(p, by, e)]);
+  const left = skippedSummary(e);
+  if (left && jobType !== "collect_skipped") b.push([`Collect ${left.blocks.length} leftover block${left.blocks.length === 1 ? "" : "s"}`, () => say(p, dispatch(by, { worker: m.name, job: "collect_skipped", params: {} }))]);
   b.push(["Come here", () => say(p, dispatch(by, { worker: m.name, job: "come", params: {} }))]);
   const crew = teamByWorker(e.id);
   const shareLive = isShareable(String(getJSON(e, "crew:job", undefined)?.type ?? "")) || isShareable(String(getJSON(e, "crew:paused", undefined)?.job?.type ?? ""));
@@ -366,6 +370,18 @@ export async function prospectForm(p, by, e) {
   if (name) params.name = name;
   else if (stake && plan?.mineName) params.name = plan.mineName;
   say(p, dispatch(by, { worker: m.name, job: "prospect", params }));
+}
+
+/** Start a Miner scouting a confirmed stake plan. It reports; it does not dig. @param {Player} p @param {Commander} by @param {Entity} e */
+export async function scoutForm(p, by, e) {
+  const m = meta(e);
+  const plan = getPlan(p);
+  if (plan?.mode !== "scout" || !plan.confirmed || plan.dim !== e.dimension.id) {
+    tell(p, "Plan a scout with the Survey Stake first: link this Miner, tap the ground, pick Scout this area, check the outline, then confirm.");
+    return;
+  }
+  const order = planOrder(plan);
+  say(p, dispatch(by, { worker: m.name, job: order.job, params: order.params }));
 }
 
 const EARTH_WORD = { flatten: "flatten", fill: "fill holes", clear_site: "clear a build site", trench: "trench", moat: "moat", terrace: "terrace", path: "lay a path" };

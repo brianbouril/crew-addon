@@ -21,6 +21,14 @@ server, which runs as SYSTEM: `C:\Windows\System32\config\systemprofile\AppData\
 
 ## Next release (0.4.1, unreleased)
 
+**Loose ends** (feat/loose-ends; mock-tested, needs a playtest)
+- [ ] LE1. Quarry a spot that contains obsidian while the Digger has only an iron pick. It leaves the obsidian and says so. Give it a diamond pick and pick Collect leftovers (or `/crew:collect`). It walks back, breaks the obsidian, and the drop is in the last chest. A Miner is refused, and the message names the Digger.
+- [ ] LE2. Link a Miner, tap the ground, pick Scout this area, confirm a small box that has a spawner and a diamond with a face in the air, plus a diamond sealed in stone. The Miner walks the outline and names the spawner and the exposed diamond. The sealed diamond is not named. No block in the box changes.
+- [ ] LE3. While the quarry or the scout runs, the action bar names the worker and how far along the job is. The 10% lines still appear in chat.
+- [ ] LE4. Start a collect or a scout by day, then let night fall before it finishes. The worker sleeps and picks the same job up in the morning.
+- [ ] LE5. Add a second worker of the same role to a leftover list or a scout. They take different blocks or different lanes. A third worker is refused. A Digger cannot join a scout.
+- [ ] LE6. `/crew:scout` with a box bigger than 64 by 64, or taller than 16, is refused and names the limit.
+
 **Teamwork** (feat/teamwork; mock-tested, needs a playtest)
 - [ ] TW1. Confirm a small quarry with a linked Digger. Use "Start with Alice and a helper…" and pick a second idle Digger. Both walk in and dig different blocks. The status on either names both and shows one shared percent. The pit finishes with no undug cell and no two workers on the same block.
 - [ ] TW2. Start the same quarry with the lead alone, then mid-job use Add a helper. The new one takes only what is left. A third worker, from the menu or `/crew:join`, is refused with the cap of 2 named in the message.

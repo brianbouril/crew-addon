@@ -13,6 +13,10 @@ export const QUOTA_ORES = ["coal", "copper", "iron", "gold", "redstone", "lapis"
 /** A forest or field footprint, and how far above its ground the worker looks. */
 export const PLOT_MAX = 64;
 export const PLOT_HEIGHT = 48;
+/** A scout box: footprint, and how tall the look is, measured upward from the lower corner. */
+export const SCOUT_SIDE = 64;
+export const SCOUT_HEIGHT = 16;
+export const SCOUT_REPORTS = ["structures", "ores", "both"];
 /** What to bring back. "all" (the default) keeps everything it digs, like a player picking up drops. */
 export const KEEP = ["all", "valuables", "nothing"];
 export const DEFAULTS = { trunk: 32, branch: 32, spacing: 2, targetY: -54, width: 2 };
@@ -242,6 +246,23 @@ export const JOBS = {
       count: { type: "int", min: 1, max: 64, default: 1, description: "How many to craft or smelt, or how many repair materials to spend." },
     },
   },
+  collect_skipped: {
+    description:
+      "Go back for blocks this worker left because no tool could harvest them, once its kit can harvest them. 'last' is the only list it keeps. The role that left the blocks is the one that collects them. What it breaks goes to the last deposit chest when there is one.",
+    params: {
+      job: { type: "string", default: "last", description: "Which leftover list. 'last' is the blocks this worker most recently had to leave." },
+    },
+  },
+  scout: {
+    roles: ["Miner"],
+    description:
+      "Miner only. Walk a box and report structures and exposed ores. It does not dig, open containers, or take loot. It only reports a block it can see that has a face in air. report is structures, ores, or both (the default).",
+    params: {
+      from: { type: "vec3", required: true, description: "One corner of the box." },
+      to: { type: "vec3", required: true, description: "The opposite corner. At most 64 by 64, and 16 blocks tall." },
+      report: { type: "enum", values: SCOUT_REPORTS, default: "both", description: "structures, ores, or both." },
+    },
+  },
   sift: {
     roles: ["Sifter"],
     description:
@@ -275,7 +296,7 @@ export function roleRefusal(name, role, jobName) {
   const who = JOBS[jobName]?.roles?.[0] ?? "other";
   const tool = { Digger: "a shovel", Miner: "a pickaxe", Woodcutter: "an axe", Farmer: "a hoe", Hauler: "a bundle and leather boots", Sifter: "a sieve", Smith: "an anvil" }[who] ?? "the right tool";
   const earthWhat = { flatten: "Flattening is", fill: "Filling holes is", clear_site: "Clearing a build site is", trench: "Trenches are", moat: "Moats are", terrace: "Terracing is", path: "Laying a path is" };
-  const what = earthWhat[jobName] ?? (jobName === "quarry" ? "Quarries are" : jobName === "branch_mine" ? "Branch mines are" : jobName === "prospect" ? "Prospecting is" : jobName === "forest" ? "Forests are" : jobName === "field" ? "Fields are" : jobName === "sift" ? "Sifting is" : jobName === "smith" ? "The forge is" : jobName === "supply" ? "Delivering supplies is" : jobName === "haul_now" || jobName === "round" ? "Rounds are" : `'${jobName}' is`);
+  const what = earthWhat[jobName] ?? (jobName === "quarry" ? "Quarries are" : jobName === "branch_mine" ? "Branch mines are" : jobName === "prospect" ? "Prospecting is" : jobName === "scout" ? "Scouting is" : jobName === "forest" ? "Forests are" : jobName === "field" ? "Fields are" : jobName === "sift" ? "Sifting is" : jobName === "smith" ? "The forge is" : jobName === "supply" ? "Delivering supplies is" : jobName === "haul_now" || jobName === "round" ? "Rounds are" : `'${jobName}' is`);
   // a Hauler's role comes from its build, so neither side can switch to or from it in the menu
   const change = who === "Hauler" || role === "Hauler" ? "" : `, or change ${name}'s role in its menu`;
   return `${name} is a ${role}. ${what} a ${who}'s job: build a ${who} (put ${tool} in the barrel first)${change}.`;
@@ -378,6 +399,14 @@ export function validate(jobName, params) {
   if (jobName === "flatten" || jobName === "fill" || jobName === "clear_site" || jobName === "trench" || jobName === "moat" || jobName === "terrace" || jobName === "path") {
     const prep = prepareEarth(jobName, out, params);
     if (!prep.ok) return prep;
+  }
+  if (jobName === "scout") {
+    const a = out.from, b = out.to;
+    const min = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), z: Math.min(a.z, b.z) };
+    const max = { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y), z: Math.max(a.z, b.z) };
+    const sx = max.x - min.x + 1, sy = max.y - min.y + 1, sz = max.z - min.z + 1;
+    if (sx > SCOUT_SIDE || sz > SCOUT_SIDE || sy > SCOUT_HEIGHT) return { ok: false, error: `That scout is ${sx} by ${sz} and ${sy} tall. A scout can be at most ${SCOUT_SIDE} by ${SCOUT_SIDE} and ${SCOUT_HEIGHT} tall.` };
+    out.box = { min, max };
   }
   if (jobName === "forest" || jobName === "field") {
     const a = out.from, b = out.to;

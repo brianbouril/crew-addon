@@ -13,6 +13,7 @@ import { emit, holdTool } from "./workers.js";
 import { noteWork } from "./character.js";
 import { claimWork, currentClaim, eventFields, isClosed, markDone, otherHolds, rememberSpoil, takeSpoil, tryClose } from "./team.js";
 import { floorV, fmt } from "./util.js";
+import { rememberSkip } from "./loose.js";
 
 /** @typedef {{x:number,y:number,z:number}} V3 */
 
@@ -951,6 +952,7 @@ function assess(rt, inv, at) {
   if (!k.length) return { res: "skip", ticks: 0 };
   const choice = chooseTool(k, id, toolPref(rt.e));
   if (choice.use === "skip" || choice.use === "wait") {
+    if (choice.use === "skip") rememberSkip(rt.e, id, at, choice.need || "a better tool");
     if (!rt.st.saidTool) {
       rt.st.saidTool = true;
       emit(rt.e, "skipped", { block: id, at: fmt(at) }, `left ${blockName(id)} at ${fmt(at)}: it needs a better tool.`);
