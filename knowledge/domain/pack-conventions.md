@@ -40,8 +40,8 @@ Everything this add-on defines uses the `crew:` prefix. `CLAUDE.md` rule 4: neve
 | Kind | Pattern | Examples in the repo |
 | --- | --- | --- |
 | Entity | `crew:worker` | `entities/worker.json`, client entity |
-| Item | `crew:<snake>` | `crew:survey_stake` |
-| Entity property | `crew:role` (int 0–3), `crew:anim` (int 0–4) | both client-synced |
+| Item | `crew:<snake>` | `crew:survey_stake`. Blocks: `crew:sieve`, `crew:forge` |
+| Entity property | `crew:role` (int 0–6), `crew:anim` (int 0–4), `crew:loaded` (bool) | client-synced. `crew:loaded` is the Hauler backpack |
 | Component group / event | `crew:<snake>` | `crew:idle`, `crew:working`, `crew:manage`, `crew:give_tool`, `crew:start_work`, `crew:stop_work` |
 | Slash command and enum | `crew:<snake>` | `crew:guide`, `crew:halt`, `crew:keep`, `crew:cap` |
 | Dynamic property | `crew:<name>` | See the two lists under this table |
@@ -59,12 +59,46 @@ Settlement keys in `crew_bp/scripts/settlement.js` (the comment at the top of th
 | `crew:bells` | JSON object | `"dim\|x,y,z"` to the id of the player who placed that bell |
 | `crew:seen` | JSON object | Worker id to the last roster note for that worker |
 | `crew:queue` | JSON object | Worker id to orders waiting while that worker is unloaded |
-| `crew:cap` | A number, `world.getDynamicProperty` / `setDynamicProperty`, not JSON | Workers per person. Missing or not a positive integer reads as `CAP_DEFAULT` (`6`). Operators set it from 1 to 100. |
+| `crew:cap` | A number, `world.getDynamicProperty` / `setDynamicProperty`, not JSON | Workers per person. Missing or not a positive integer reads as `CAP_DEFAULT` (`8` in `settlement.js` at `480a020`). Operators set it from 1 to 100. |
 | `crew:stock:<spot>` | JSON object, one property per spot | `<spot>` is `dim\|x,y,z` from `spotKey`. Last read contents of one storage chest. Properties whose spot is gone are deleted. |
 
 File names are `snake_case.json`. Script files are one lowercase module per concern (`runner.js`, `catalog.js`, `marker.js`, `settlement.js`), not a bundle.
 
-`crew:role` values: 0 Miner, 1 Digger, 2 Woodcutter, 3 Farmer (`syncRole` in `workers.js`). The render-controller skin array is in that same order. Do not reorder one without the other.
+`crew:role` values, from `ROLE_LIST` in `tools.js` and `syncRole` in `workers.js`, in the same order as `Array.skins` on `main` at `480a020`. Do not reorder one list without the other.
+
+| Index | Role | How a new worker gets it |
+| --- | --- | --- |
+| 0 | Miner | First tool in the barrel is a pickaxe |
+| 1 | Digger | First tool is a shovel |
+| 2 | Woodcutter | First tool is an axe |
+| 3 | Farmer | First tool is a hoe |
+| 4 | Hauler | A bundle and leather boots and no tools (`isHaulerBuild`) |
+| 5 | Sifter | A `crew:sieve` in the barrel, and no anvil |
+| 6 | Smith | An `minecraft:anvil` in the barrel (`workers.js` passes `"Smith"`) |
+
+`worker.json` `crew:role` range is 0–6. The render controller hides the hard hat and shows the cap and backpack only when the index is 4.
+
+Earthworks waits, on the Digger, from `earthworks.js`. Cleared when the wait is satisfied and again when the job finishes (`crew:earthWait` set to `undefined` at the end of the job). Do not rename them.
+
+| Key | Stored as | Values |
+| --- | --- | --- |
+| `crew:earthWait` | Entity dynamic property | `"fill"`, `"path"`, or `"shovel"` while it is short of materials |
+| `crew:earthKick` | Entity dynamic property, boolean | Set true to leave the wait. Cleared when that kick is seen |
+
+Smith and forge, from `smith.js`. The block id and the worker link key are the same string.
+
+| Key | Stored as | What the file says |
+| --- | --- | --- |
+| `crew:forge` | Block id `crew:forge`, and JSON on the worker via `setJSON(e, "crew:forge", link)` | The worker's linked forge position |
+| `crew:forges` | JSON on the world | Map of forges |
+| `crew:smithOff` | Entity dynamic property | A player's Stop. `smithIdle` does not start while it is set. Continue clears that stop in the job loop |
+
+Hauler supply, from `hauler.js`, in addition to the round keys:
+
+| Key | Stored as | What the file says |
+| --- | --- | --- |
+| `crew:supplyAfter` | Entity dynamic property | `morning`, `midday`, or `evening` after a round slot |
+| `crew:supplyTold` | JSON on the worker | Keys already reported as short |
 
 ## Manifests and versions
 
