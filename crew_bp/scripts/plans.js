@@ -377,6 +377,17 @@ export function outline(plan) {
       [{ x: x1, y, z: z1 }, { x: x0, y, z: z1 }], [{ x: x0, y, z: z1 }, { x: x0, y, z: z0 }]);
     return segs;
   }
+  if (plan.mode === "scout") {
+    const g = quarryGeom(plan.anchor, plan.facing, plan.length, plan.width, 1);
+    const top = plan.anchor.y + (plan.height ?? 8);
+    const a = { x: g.min.x, y: plan.anchor.y, z: g.min.z };
+    const b = { x: g.max.x + 1, y: top, z: g.max.z + 1 };
+    const xs = [a.x, b.x], ys = [a.y, b.y], zs = [a.z, b.z];
+    for (const y of ys) for (const z of zs) segs.push([{ x: a.x, y, z }, { x: b.x, y, z }]);
+    for (const x of xs) for (const z of zs) segs.push([{ x, y: a.y, z }, { x, y: b.y, z }]);
+    for (const x of xs) for (const y of ys) segs.push([{ x, y, z: a.z }, { x, y, z: b.z }]);
+    return segs;
+  }
   if (plan.mode === "quarry") {
     const g = quarryGeom(plan.anchor, plan.facing, plan.length, plan.width, plan.depth);
     // with Clear above, the outline goes up to the top of what will be cleared

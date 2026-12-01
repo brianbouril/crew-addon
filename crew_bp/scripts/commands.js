@@ -1,7 +1,7 @@
 // Slash commands. Each one turns its arguments into an order or a small admin action.
 // Callbacks run in a read-only "before" context, so all real work is deferred with later().
 import { CommandPermissionLevel, CustomCommandParamType as T, CustomCommandSource, CustomCommandStatus, ItemStack } from "@minecraft/server";
-import { KEEP, QUOTA_ORES, catalogText, toolSchemas } from "./catalog.js";
+import { KEEP, QUOTA_ORES, SCOUT_REPORTS, catalogText, toolSchemas } from "./catalog.js";
 import { b64decode, fmt, onlinePlayer, setJSON, tell } from "./util.js";
 import { getPlaces, canUsePlace, removePlace, savePlace, getRegistry } from "./store.js";
 import { canCommand, canManage, dismissWorker, findWorker, later, loadedWorkers, meta, renameWorker, spawnWorker } from "./workers.js";
@@ -69,6 +69,7 @@ export function registerCommands(reg) {
   reg.registerEnum("crew:keep", KEEP);
   reg.registerEnum("crew:where", ["home", "stake"]);
   reg.registerEnum("crew:ore", QUOTA_ORES);
+  reg.registerEnum("crew:report", SCOUT_REPORTS);
   const ANY = CommandPermissionLevel.Any;
 
   cmd(reg, { name: "crew:hire", description: "Debug: spawn a worker you own (operators only).", permissionLevel: CommandPermissionLevel.GameDirectors, optionalParameters: [{ name: "name", type: T.String }] },
@@ -176,6 +177,16 @@ export function registerCommands(reg) {
       }
       order(by, { worker, job: "quarry", params: { from, to, deposit: dep, keep } });
     });
+
+  cmd(reg, { name: "crew:collect", description: "Send a worker back for blocks it left once it has a tool that can harvest them.", permissionLevel: ANY,
+    mandatoryParameters: [{ name: "worker", type: T.String }],
+    optionalParameters: [{ name: "job", type: T.String }] },
+    (by, worker, job) => order(by, { worker, job: "collect_skipped", params: job ? { job } : {} }));
+
+  cmd(reg, { name: "crew:scout", description: "Miner: walk a box and report structures and exposed ores. It does not dig.", permissionLevel: ANY,
+    mandatoryParameters: [{ name: "worker", type: T.String }, { name: "from", type: T.Location }, { name: "to", type: T.Location }],
+    optionalParameters: [{ name: "crew:report", type: T.Enum }] },
+    (by, worker, from, to, report) => order(by, { worker, job: "scout", params: { from, to, report: report || undefined } }));
 
   cmd(reg, { name: "crew:prospect", description: "Send a Miner prospecting for ore in the overworld.", permissionLevel: ANY,
     mandatoryParameters: [{ name: "worker", type: T.String }],

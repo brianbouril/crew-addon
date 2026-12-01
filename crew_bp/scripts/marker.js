@@ -5,7 +5,7 @@
 // pickup point on its rounds). On the ground it can also mark the settlement's depot for Haulers.
 import { ItemStack, system, world } from "@minecraft/server";
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
-import { CLAIM_RADIUS, DEFAULTS, MAX_SIDE, MAX_TRUNK_WIDTH, PLOT_HEIGHT, PLOT_MAX, QUOTA_ORES } from "./catalog.js";
+import { CLAIM_RADIUS, DEFAULTS, MAX_SIDE, MAX_TRUNK_WIDTH, PLOT_HEIGHT, PLOT_MAX, QUOTA_ORES, SCOUT_HEIGHT, SCOUT_SIDE } from "./catalog.js";
 import { arrow, branchGeom, facingFromYaw, outline, quarryGeom } from "./plans.js";
 import { EARTH_SIDE, PATH_LEN_MAX, PATH_POINTS_MAX, STEP_MAX, TARGET_SHIFT, TERRACE_RUN_MAX, TRENCH_DEPTH_MAX, TRENCH_WIDTH_MAX, earthOutline, isEarth, routeCells, terracePads } from "./earthworks.js";
 import { CLEAR_ABOVE_MAX, layersAbove } from "./blocks.js";
@@ -27,9 +27,10 @@ export const STAKE = "crew:survey_stake";
 
 /**
  * @typedef {{x:number,y:number,z:number}} V3
- * @typedef {{mode: "quarry"|"branch"|"prospect"|"forest"|"field"|"flatten"|"fill"|"clear_site"|"trench"|"moat"|"terrace"|"path", dim: string, anchor: V3, facing: string, confirmed: boolean,
+ * @typedef {{mode: "quarry"|"branch"|"prospect"|"scout"|"forest"|"field"|"flatten"|"fill"|"clear_site"|"trench"|"moat"|"terrace"|"path", dim: string, anchor: V3, facing: string, confirmed: boolean,
  *   length: number, width: number, depth: number, trunk: number, trunkWidth?: number, branch: number, spacing: number, targetY: number,
  *   clearAbove?: boolean, above?: number, aboveTooHigh?: boolean, mineName?: string, quotaOre?: string, quota?: number, range?: number,
+ *   height?: number, report?: string,
  *   step?: number, terraceDepth?: number, channel?: number, points?: V3[]}} Plan
  */
 
@@ -40,7 +41,7 @@ export const STAKE = "crew:survey_stake";
  */
 export const getPlan = (p) => {
   const plan = getJSON(p, "crew:plan", undefined);
-  return plan?.mode === "quarry" || plan?.mode === "prospect" || plan?.mode === "forest" || plan?.mode === "field" || isEarth(plan?.mode) ? plan : undefined;
+  return plan?.mode === "quarry" || plan?.mode === "prospect" || plan?.mode === "scout" || plan?.mode === "forest" || plan?.mode === "field" || isEarth(plan?.mode) ? plan : undefined;
 };
 /** @param {import("@minecraft/server").Player} p @param {Plan | undefined} plan */
 const savePlan = (p, plan) => setJSON(p, "crew:plan", plan && measureAbove(plan));
@@ -67,6 +68,10 @@ export const depthLabel = (topY) => `Depth: how many blocks down (top layer is Y
 const ORE_LABEL = { coal: "Coal", copper: "Copper", iron: "Iron", gold: "Gold", redstone: "Redstone", lapis: "Lapis", emerald: "Emerald", diamond: "Diamond" };
 
 export function planText(plan) {
+  if (plan.mode === "scout") {
+    const what = plan.report === "structures" ? "structures" : plan.report === "ores" ? "exposed ores" : "structures and exposed ores";
+    return `Scout ${plan.length} forward x ${plan.width} to the right x ${plan.height ?? 8} tall from ${fmt(plan.anchor)}, heading ${plan.facing}. The Miner walks it and reports ${what}. It does not dig.`;
+  }
   if (plan.mode === "prospect") {
     const quota = plan.quotaOre && plan.quota ? ` Stops after ${plan.quota} ${plan.quotaOre}.` : " It hunts any valuables.";
     const named = plan.mineName ? ` Sign: ${plan.mineName}.` : " The sign name is automatic.";
@@ -109,6 +114,11 @@ export function planOrder(plan) {
       params.quota = plan.quota;
     }
     return { job: "prospect", params };
+  }
+  if (plan.mode === "scout") {
+    const g = quarryGeom(plan.anchor, plan.facing, plan.length, plan.width, 1);
+    const height = plan.height ?? 8;
+    return { job: "scout", params: { from: { x: g.min.x, y: plan.anchor.y, z: g.min.z }, to: { x: g.max.x, y: plan.anchor.y + height - 1, z: g.max.z }, report: plan.report || "both" } };
   }
   if (plan.mode === "quarry") {
     const g = quarryGeom(plan.anchor, plan.facing, plan.length, plan.width, plan.depth);
@@ -273,6 +283,21 @@ async function newPlan(p, block, plan) {
   if (linked && roleOf(linked) === "Miner") {
     if (block.dimension.id !== "minecraft:overworld") {
       tell(p, "Prospecting stays in the overworld for now.");
+      return;
+    }
+    const pick = await show(p, new ActionFormData().title("Plan here")
+      .body(`Start: the block at ${fmt(block.location)}, heading ${facing}.\n\nA mine digs a shaft from here. A scout walks a box and only reports what it can see.`)
+      .button("Plan a mine").button("Scout this area").button("Cancel"));
+    if (pick?.selection === undefined || pick.selection === 2) return;
+    if (pick.selection === 1) {
+      /** @type {Plan} */
+      const scout = {
+        mode: "scout", dim: block.dimension.id, anchor: { ...block.location }, facing, confirmed: false,
+        length: 16, width: 16, depth: 1, height: 8, report: "both",
+        trunk: DEFAULTS.trunk, branch: DEFAULTS.branch, spacing: DEFAULTS.spacing, targetY: block.location.y,
+      };
+      savePlan(p, scout);
+      tell(p, `${planText(scout)}\nCheck the outline, then tap with the stake again to change the size or confirm.`);
       return;
     }
     /** @type {Plan} */
@@ -452,6 +477,22 @@ async function planActions(p, tapped) {
         } else tell(p, "Plan confirmed. Link a Miner with the stake, then confirm again to start it.");
         return;
       }
+      if (plan.mode === "scout") {
+        if (e && roleOf(e) !== "Miner") {
+          tell(p, `Plan confirmed. ${roleRefusal(meta(e).name, roleOf(e), "scout")}`);
+          return;
+        }
+        if (e) {
+          const m = meta(e);
+          await confirmWithHelper(p, e, `Scout this box with ${m.name} now? It won't dig.`, async (helper) => {
+            const o = planOrder(/** @type {Plan} */ (getPlan(p)));
+            const res = dispatch(whoIs(p), { worker: m.name, job: o.job, params: o.params });
+            say(p, res);
+            if (res.ok && helper) say(p, dispatch(whoIs(p), { worker: helper, job: "join", params: { lead: m.name } }));
+          });
+        } else tell(p, "Plan confirmed. Link a Miner with the stake, then confirm again to start it.");
+        return;
+      }
       const need = plan.mode === "forest" ? "Woodcutter" : plan.mode === "field" ? "Farmer" : "Digger";
       const jobName = plan.mode === "branch" ? "branch_mine" : plan.mode;
       if (e && roleOf(e) !== need) {
@@ -563,6 +604,23 @@ async function sizeForm(p, plan) {
     const n = Math.round(Number(r.formValues[2]));
     plan.quota = plan.quotaOre && Number.isFinite(n) && n > 0 ? n : 0;
     plan.range = CLAIM_RADIUS;
+    return true;
+  }
+  if (plan.mode === "scout") {
+    const reportLabels = ["Structures and ores", "Structures only", "Ores only"];
+    const reportIdx = plan.report === "structures" ? 1 : plan.report === "ores" ? 2 : 0;
+    const f = new ModalFormData().title("Scout")
+      .slider("Length (forward)", 1, SCOUT_SIDE, { defaultValue: clamp(plan.length || 16, 1, SCOUT_SIDE), valueStep: 1 })
+      .slider("Width (to the right)", 1, SCOUT_SIDE, { defaultValue: clamp(plan.width || 16, 1, SCOUT_SIDE), valueStep: 1 })
+      .slider("Height (blocks up)", 1, SCOUT_HEIGHT, { defaultValue: clamp(plan.height || 8, 1, SCOUT_HEIGHT), valueStep: 1 })
+      .dropdown("Report", reportLabels, { defaultValueIndex: reportIdx })
+      .submitButton("Show outline");
+    const r = await show(p, f);
+    if (!r?.formValues) return false;
+    plan.length = Number(r.formValues[0]);
+    plan.width = Number(r.formValues[1]);
+    plan.height = Number(r.formValues[2]);
+    plan.report = ["both", "structures", "ores"][Number(r.formValues[3])] ?? "both";
     return true;
   }
   if (plan.mode === "flatten" || plan.mode === "fill" || plan.mode === "clear_site" || plan.mode === "terrace") {
