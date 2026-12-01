@@ -1,6 +1,7 @@
 // The job catalog. This is the single source of truth for what a worker can do,
 // and it doubles as the tool list an LLM will be given in Phase 2.
 import { FACINGS, branchGeom, quarryFromBox } from "./plans.js";
+import { PATH_WIDTH_MAX, STEP_MAX, TERRACE_RUN_MAX, TRENCH_DEPTH_MAX, TRENCH_WIDTH_MAX, prepareEarth } from "./earthworks.js";
 
 export const MAX_SIDE = 128;
 /** Prospect claim, in blocks from the entrance. Matches prospect.js CLAIM_RADIUS. */
@@ -35,6 +36,92 @@ export const JOBS = {
       deposit: { type: "place", required: true, description: "A saved place name (e.g. 'blue base') or the coordinates of a chest or barrel." },
       keep: { type: "enum", values: KEEP, default: "all", description: "What to bring back. 'all' keeps everything it digs; 'valuables' keeps ores, gems and raw metals and throws the rest away; 'nothing' just digs." },
       clear_above: { type: "bool", default: false, description: "First clear everything over the box up to open sky (hills, trees, overhangs), top down, so nothing is left floating. Refused if there's more than 48 blocks of it (the box is underground)." },
+    },
+  },
+  flatten: {
+    roles: ["Digger"],
+    description: "Digger only. Level the staked footprint to a target Y (the higher corner, or target_y). Cuts the highs and fills the lows with dirt and stone from this job, then what the Digger carries, then the deposit chest. A column with a house, chest or farm is left alone, including the ground under it. Needs a deposit chest.",
+    params: {
+      from: { type: "vec3", required: true, description: "One corner of the footprint (at most 64 by 64)." },
+      to: { type: "vec3", required: true, description: "The opposite corner." },
+      facing: { type: "enum", values: FACINGS, default: "east", description: "Forward. Length runs this way and width goes to the right." },
+      target_y: { type: "int", min: -64, max: 320, description: "Pad height. Defaults to the higher corner's Y." },
+      deposit: { type: "place", required: true, description: "Chest or barrel for leftover spoil, and for fill if the dig runs short." },
+      keep: { type: "enum", values: KEEP, default: "all", description: "What to bring back besides the dirt and stone used as fill." },
+    },
+  },
+  fill: {
+    roles: ["Digger"],
+    description: "Digger only. Fill holes in the footprint up to the target Y. Nothing above the target is dug. Fill comes from this job's spoil, then what the Digger carries, then the deposit chest. Builds are left alone. Needs a deposit chest.",
+    params: {
+      from: { type: "vec3", required: true, description: "One corner of the footprint (at most 64 by 64)." },
+      to: { type: "vec3", required: true, description: "The opposite corner." },
+      facing: { type: "enum", values: FACINGS, default: "east", description: "Forward." },
+      target_y: { type: "int", min: -64, max: 320, description: "Fill up to this Y. Defaults to the higher corner." },
+      deposit: { type: "place", required: true, description: "Chest or barrel to take fill from, after spoil and what it carries." },
+      keep: { type: "enum", values: KEEP, default: "all", description: "What to bring back." },
+    },
+  },
+  clear_site: {
+    roles: ["Digger"],
+    description: "Digger only. Flatten the footprint and also clear plants, snow and trees inside the box, so the pad is ready to build on. Farmland, crops and anything built (planks, chests) stay, including the ground under them. Needs a deposit chest.",
+    params: {
+      from: { type: "vec3", required: true, description: "One corner of the footprint (at most 64 by 64)." },
+      to: { type: "vec3", required: true, description: "The opposite corner." },
+      facing: { type: "enum", values: FACINGS, default: "east", description: "Forward." },
+      target_y: { type: "int", min: -64, max: 320, description: "Pad height. Defaults to the higher corner's Y." },
+      deposit: { type: "place", required: true, description: "Chest or barrel for spoil and spare fill." },
+      keep: { type: "enum", values: KEEP, default: "all", description: "What to bring back." },
+    },
+  },
+  trench: {
+    roles: ["Digger"],
+    description: "Digger only. Dig a straight ditch. The two corners are the top; depth (default 3, at most 16) is how many blocks down. Width is the footprint's short side, at most 8. A 1-wide ramp is left at the from end. No spiral stair. Needs a deposit chest.",
+    params: {
+      from: { type: "vec3", required: true, description: "Staked end of the trench (the ramp starts here). The top of the cut." },
+      to: { type: "vec3", required: true, description: "The other end. Length up to 64, width up to 8." },
+      facing: { type: "enum", values: FACINGS, default: "east", description: "Which way the trench runs." },
+      depth: { type: "int", min: 1, max: TRENCH_DEPTH_MAX, default: 3, description: "How many blocks down from the top." },
+      deposit: { type: "place", required: true, description: "Chest or barrel for what it digs." },
+      keep: { type: "enum", values: KEEP, default: "all", description: "What to bring back." },
+    },
+  },
+  moat: {
+    roles: ["Digger"],
+    description: "Digger only. Dig a dry channel around the inside of the footprint, leaving an island of at least 2 by 2. Channel width and depth default to 3 (at most 8 wide and 16 deep). A ramp is left at the staked corner. It does not place water. Needs a deposit chest.",
+    params: {
+      from: { type: "vec3", required: true, description: "One corner of the footprint (the ramp's corner)." },
+      to: { type: "vec3", required: true, description: "The opposite corner. At most 64 by 64." },
+      facing: { type: "enum", values: FACINGS, default: "east", description: "Which way is forward." },
+      channel: { type: "int", min: 1, max: TRENCH_WIDTH_MAX, default: 3, description: "Channel width in blocks." },
+      depth: { type: "int", min: 1, max: TRENCH_DEPTH_MAX, default: 3, description: "How many blocks down." },
+      deposit: { type: "place", required: true, description: "Chest or barrel for what it digs." },
+      keep: { type: "enum", values: KEEP, default: "all", description: "What to bring back." },
+    },
+  },
+  terrace: {
+    roles: ["Digger"],
+    description: "Digger only. Cut and fill the footprint into level pads that step down in the facing direction. Step height defaults to 2 (1 to 4). Each pad's run defaults to 4 blocks (2 to 8); the last pad keeps what is left. A 1-wide ramp sits at the right-hand end when the step is taller than 1. No retaining wall is placed. Needs a deposit chest.",
+    params: {
+      from: { type: "vec3", required: true, description: "The staked edge, where the first pad is." },
+      to: { type: "vec3", required: true, description: "The opposite corner. At most 64 by 64." },
+      facing: { type: "enum", values: FACINGS, default: "east", description: "Down the slope. Pads step down this way." },
+      target_y: { type: "int", min: -64, max: 320, description: "Y of the first pad. Defaults to the higher corner." },
+      step: { type: "int", min: 1, max: STEP_MAX, default: 2, description: "How many blocks each next pad drops." },
+      terrace_depth: { type: "int", min: 2, max: TERRACE_RUN_MAX, default: 4, description: "How many blocks long each pad is." },
+      deposit: { type: "place", required: true, description: "Chest or barrel for spoil and spare fill." },
+      keep: { type: "enum", values: KEEP, default: "all", description: "What to bring back." },
+    },
+  },
+  path: {
+    roles: ["Digger"],
+    description: "Digger only. Lay a walkable path along a line. Pass from and to, or points (up to 8, at most 64 blocks). Width defaults to 3 (1 to 5). On grass and dirt it shovels a dirt path. On stone it lays gravel, then cobblestone, then dirt. A deposit chest is optional. Builds and tree trunks in the ribbon are left alone.",
+    params: {
+      from: { type: "vec3", description: "Start of a two-point path." },
+      to: { type: "vec3", description: "End of a two-point path." },
+      width: { type: "int", min: 1, max: PATH_WIDTH_MAX, default: 3, description: "Path width. Even widths put the extra block to the right of travel." },
+      deposit: { type: "place", description: "Optional chest for gravel, cobble or dirt when the ground is not grass." },
+      keep: { type: "enum", values: KEEP, default: "all", description: "What to bring back." },
     },
   },
   branch_mine: {
@@ -160,7 +247,8 @@ export const roleTakes = (jobName, role) => !JOBS[jobName]?.roles || /** @type {
 export function roleRefusal(name, role, jobName) {
   const who = JOBS[jobName]?.roles?.[0] ?? "other";
   const tool = { Digger: "a shovel", Miner: "a pickaxe", Woodcutter: "an axe", Farmer: "a hoe", Hauler: "a bundle and leather boots", Sifter: "a sieve" }[who] ?? "the right tool";
-  const what = jobName === "quarry" ? "Quarries are" : jobName === "branch_mine" ? "Branch mines are" : jobName === "prospect" ? "Prospecting is" : jobName === "forest" ? "Forests are" : jobName === "field" ? "Fields are" : jobName === "sift" ? "Sifting is" : jobName === "haul_now" || jobName === "round" ? "Rounds are" : `'${jobName}' is`;
+  const earthWhat = { flatten: "Flattening is", fill: "Filling holes is", clear_site: "Clearing a build site is", trench: "Trenches are", moat: "Moats are", terrace: "Terracing is", path: "Laying a path is" };
+  const what = earthWhat[jobName] ?? (jobName === "quarry" ? "Quarries are" : jobName === "branch_mine" ? "Branch mines are" : jobName === "prospect" ? "Prospecting is" : jobName === "forest" ? "Forests are" : jobName === "field" ? "Fields are" : jobName === "sift" ? "Sifting is" : jobName === "haul_now" || jobName === "round" ? "Rounds are" : `'${jobName}' is`);
   // a Hauler's role comes from its build, so neither side can switch to or from it in the menu
   const change = who === "Hauler" || role === "Hauler" ? "" : `, or change ${name}'s role in its menu`;
   return `${name} is a ${role}. ${what} a ${who}'s job: build a ${who} (put ${tool} in the barrel first)${change}.`;
@@ -259,6 +347,10 @@ export function validate(jobName, params) {
     if (out.where === "stake" && !out.start) return { ok: false, error: "prospect needs 'start' when where is stake." };
     if (out.quota_ore && out.quota === undefined) return { ok: false, error: "prospect needs 'quota' (how many) with quota_ore." };
     if (out.quota !== undefined && !out.quota_ore) return { ok: false, error: "prospect needs 'quota_ore' with quota." };
+  }
+  if (jobName === "flatten" || jobName === "fill" || jobName === "clear_site" || jobName === "trench" || jobName === "moat" || jobName === "terrace" || jobName === "path") {
+    const prep = prepareEarth(jobName, out, params);
+    if (!prep.ok) return prep;
   }
   if (jobName === "forest" || jobName === "field") {
     const a = out.from, b = out.to;

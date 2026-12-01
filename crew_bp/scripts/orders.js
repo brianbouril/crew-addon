@@ -20,6 +20,7 @@ import { branchLevels, buildEntrance, guardOf, homeEntrance, levelText, mineTitl
 import { CLEAR_ABOVE_MAX, layersAbove } from "./blocks.js";
 import { quarryGeom } from "./plans.js";
 import { HOLD_AFTER_ORDER, isHomeChest, isSettlementChest, roundJob } from "./hauler.js";
+import { earthLabel, earthWaiting, isEarth } from "./earthworks.js";
 
 /** @typedef {import("./store.js").Commander} Commander */
 
@@ -62,7 +63,7 @@ function dispatchOne(by, order) {
   const byRef = { id: by.id, name: by.name, console: !!by.console };
   // an order that gives it something to do wakes it, and at night it stays up to do it
   // (go_home isn't here on purpose: sent at night, the worker walks home and the routine puts it to bed)
-  if (["come", "drop_off", "resume", "quarry", "branch_mine", "prospect", "forest", "field", "haul", "haul_now"].includes(v.job)) keepUp(e);
+  if (["come", "drop_off", "resume", "quarry", "branch_mine", "prospect", "forest", "field", "haul", "haul_now"].includes(v.job) || isEarth(v.job)) keepUp(e);
   const hauler = roleOf(e) === "Hauler";
   if (hauler && ["resume", "haul_now", "round"].includes(v.job)) e.setDynamicProperty("crew:hold", undefined);
 
@@ -126,6 +127,11 @@ function dispatchOne(by, order) {
       return { ok: true, message: `${m.name} is going home.` };
     }
     case "resume": {
+      const live = getJSON(e, "crew:job", undefined);
+      if (isEarth(live?.type) && earthWaiting(e)) {
+        e.setDynamicProperty("crew:earthKick", true);
+        return { ok: true, message: `${m.name} is going back to the ${earthLabel(live.type)}.` };
+      }
       const paused = pausedJob(e);
       const siftLine = resumeSieve(e);
       if (hauler) {
@@ -252,6 +258,43 @@ function dispatchOne(by, order) {
       const w = b.max.x - b.min.x + 1, l = b.max.z - b.min.z + 1;
       const name = v.job === "forest" ? "forest" : "field";
       return { ok: true, message: `${m.name} is on it: a ${w} by ${l} ${name} from ${fmt(b.min)}. Depositing at ${dep.label}.` };
+    }
+    case "flatten":
+    case "fill":
+    case "clear_site":
+    case "trench":
+    case "moat":
+    case "terrace":
+    case "path": {
+      const inv = e.getComponent("minecraft:inventory")?.container;
+      if (!inv || !kit(inv).length) return { ok: false, message: `${m.name} has no tools. Give it a shovel (and a pickaxe if it will cut stone).` };
+      const needsDeposit = v.job !== "path";
+      /** @type {any} */
+      let dep;
+      if (p.deposit !== undefined) {
+        const got = depositFor(by, p.deposit, e.dimension.id);
+        if (typeof got === "string") return { ok: false, message: got };
+        if (got.dim !== e.dimension.id) return { ok: false, message: `${got.label} is in another dimension from ${m.name}.` };
+        dep = got;
+      } else if (needsDeposit) {
+        return { ok: false, message: `Where should ${m.name} drop things off? Mark a chest with the Survey Stake, or name one.` };
+      }
+      if (v.job === "flatten" || v.job === "clear_site" || v.job === "terrace") {
+        const g = p.geom;
+        const h = layersAbove(e.dimension, { x: g.min.x, y: g.targetY, z: g.min.z }, { x: g.max.x, y: g.targetY, z: g.max.z });
+        if (h.unloaded) return { ok: false, message: `The ground over that area isn't loaded right now, so ${m.name} can't see how high it is. Go closer and try again.` };
+        if (!h.open) return { ok: false, message: `That area looks underground (more than ${CLEAR_ABOVE_MAX} blocks of ground over it). Plan it at the surface.` };
+      }
+      if (dep) setJSON(e, "crew:lastDeposit", dep);
+      e.setDynamicProperty("crew:earthWait", undefined);
+      e.setDynamicProperty("crew:earthKick", undefined);
+      const job = { type: v.job, id: newId(), by: byRef, geom: p.geom, keep: p.keep, deposit: dep };
+      startJob(e, job);
+      setJSON(e, "crew:paused", undefined);
+      const g = p.geom;
+      const where = dep ? ` Depositing at ${dep.label}.` : "";
+      const what = v.job === "path" ? `a path ${g.length} blocks long and ${g.width} wide` : v.job === "trench" ? `a trench ${g.length} by ${g.width}, ${g.depth} deep` : v.job === "moat" ? `a dry moat ${g.length} by ${g.width}, channel ${g.channel} wide and ${g.depth} deep` : v.job === "terrace" ? `a terrace ${g.length} by ${g.width}, stepping down by ${g.step}` : `a ${g.length} by ${g.width} ${earthLabel(v.job)} at Y ${g.targetY}`;
+      return { ok: true, message: `${m.name} is on it: ${what}.${where}` };
     }
     case "haul": {
       const from = depositFor(by, p.from, e.dimension.id);

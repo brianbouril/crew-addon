@@ -210,6 +210,41 @@ export function registerCommands(reg) {
   plotCmd("crew:forest", "forest");
   plotCmd("crew:field", "field");
 
+  // Digger earthworks. New slash commands need a full server restart to register.
+  const markedDeposit = (/** @type {Who} */ by, deposit) => {
+    if (deposit) return deposit;
+    if (!by.player) return undefined;
+    const d = by.player.getDynamicProperty("crew:deposit");
+    return typeof d === "object" ? [d.x, d.y, d.z] : undefined;
+  };
+  const earthCmd = (name, job, description, extra = []) => cmd(reg, { name, description, permissionLevel: ANY,
+    mandatoryParameters: [{ name: "worker", type: T.String }, { name: "from", type: T.Location }, { name: "to", type: T.Location }],
+    optionalParameters: [{ name: "deposit", type: T.String }, { name: "crew:keep", type: T.Enum }, ...extra] },
+    (by, worker, from, to, deposit, keep, ...rest) => {
+      /** @type {Record<string, any>} */
+      const params = { from, to, deposit: markedDeposit(by, deposit), keep };
+      extra.forEach((spec, i) => { if (rest[i] !== undefined && rest[i] !== null && rest[i] !== "") params[spec.name] = rest[i]; });
+      order(by, { worker, job, params });
+    });
+  earthCmd("crew:flatten", "flatten", "Digger: level the ground between two corners.", [{ name: "target_y", type: T.Integer }]);
+  earthCmd("crew:fill", "fill", "Digger: fill holes between two corners. High ground stays.", [{ name: "target_y", type: T.Integer }]);
+  earthCmd("crew:clearsite", "clear_site", "Digger: flatten a build site and clear plants and trees inside it.", [{ name: "target_y", type: T.Integer }]);
+  earthCmd("crew:trench", "trench", "Digger: dig a straight ditch. The corners are the top; depth defaults to 3.", [{ name: "depth", type: T.Integer }]);
+  earthCmd("crew:moat", "moat", "Digger: dig a dry moat around an island. Channel width and depth default to 3.", [{ name: "channel", type: T.Integer }, { name: "depth", type: T.Integer }]);
+  earthCmd("crew:terrace", "terrace", "Digger: cut a hillside into pads that step down the way you face.", [{ name: "target_y", type: T.Integer }, { name: "step", type: T.Integer }, { name: "terrace_depth", type: T.Integer }]);
+  cmd(reg, { name: "crew:path", description: "Digger: lay a path. With no corners, start the path you staked. Or give two points.", permissionLevel: ANY,
+    mandatoryParameters: [{ name: "worker", type: T.String }],
+    optionalParameters: [{ name: "from", type: T.Location }, { name: "to", type: T.Location }, { name: "width", type: T.Integer }] },
+    (by, worker, from, to, width) => {
+      if (from && to) return order(by, { worker, job: "path", params: { from, to, width: width || undefined, deposit: markedDeposit(by, undefined) } });
+      const p = by.player;
+      if (!p) return answer(by, false, "From the console, give two corners: /crew:path <worker> <from> <to>.");
+      const plan = getPlan(p);
+      if (plan?.mode !== "path" || !plan.confirmed) return answer(by, false, "Stake a path first (Lay a path, tap the end, Confirm), or give two corners.");
+      if ((plan.points ?? []).length < 2) return answer(by, false, "A path needs two points. Tap the ground where it should finish.");
+      order(by, { worker, job: "path", params: { points: plan.points, width: plan.width, deposit: markedDeposit(by, undefined) } });
+    });
+
   cmd(reg, { name: "crew:come", description: "Call a worker to you.", permissionLevel: ANY, mandatoryParameters: [{ name: "worker", type: T.String }] },
     (by, worker) => order(by, { worker, job: "come", params: {} }));
 

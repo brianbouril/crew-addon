@@ -35,6 +35,13 @@ export const VALUABLE = /(_ore$|^minecraft:raw_|coal$|diamond$|emerald$|lapis_la
 export const ORE = /(_ore$|^minecraft:ancient_debris$)/;
 /** Plain blocks a worker can use to fill the hole an ore left in a wall. */
 export const FILL = /^minecraft:(cobblestone|cobbled_deepslate|stone|deepslate|dirt|tuff|andesite|diorite|granite|netherrack|blackstone)$/;
+/**
+ * Dirt-family blocks earthworks may spend as fill. They are placed as dirt.
+ * Kept off `FILL` so a quarry's ore-hole patch never places a grass block.
+ */
+export const FILL_AS_DIRT = /^minecraft:(grass_block|coarse_dirt|rooted_dirt|podzol)$/;
+/** A dirt path, whichever id the world uses. */
+export const DIRT_PATH_IDS = new Set(["minecraft:grass_path", "minecraft:dirt_path"]);
 export const TORCH = "minecraft:torch";
 /** Non-solid blocks the worker can move through. */
 export const SOFT = /(grass$|fern$|flower|tulip|dandelion|poppy|orchid|allium|bluet|daisy|cornflower|lily_of_the_valley|wither_rose|torch|snow_layer|vine|sapling|mushroom$|deadbush|dead_bush|carpet|rail$|sign$|button$|lever$|pressure_plate$|seagrass|kelp|sugar_cane|sweet_berry|bush$|light$)/;
@@ -187,6 +194,41 @@ export function layersAbove(dim, min, max) {
   }
   return { up: last, open: false };
 }
+
+/** Natural ground a Digger may reshape. Houses, chests, farmland and other builds are not here. */
+const TERRAIN = /^minecraft:(grass_block|dirt|coarse_dirt|rooted_dirt|podzol|mycelium|mud|grass_path|dirt_path|stone|cobblestone|mossy_cobblestone|andesite|diorite|granite|polished_andesite|polished_diorite|polished_granite|tuff|deepslate|cobbled_deepslate|sandstone|red_sandstone|cut_sandstone|smooth_sandstone|chiseled_sandstone|cut_red_sandstone|smooth_red_sandstone|chiseled_red_sandstone|terracotta|white_terracotta|orange_terracotta|magenta_terracotta|light_blue_terracotta|yellow_terracotta|lime_terracotta|pink_terracotta|gray_terracotta|light_gray_terracotta|cyan_terracotta|purple_terracotta|blue_terracotta|brown_terracotta|green_terracotta|red_terracotta|black_terracotta|calcite|basalt|polished_basalt|smooth_basalt|netherrack|blackstone|gilded_blackstone|polished_blackstone|sand|red_sand|gravel|clay|snow|moss_block|moss_carpet|crimson_nylium|warped_nylium)$/;
+/** Logs, stems and leaves a Clear site job may strip inside its box. */
+const CLEAR_EXTRA = /(_log$|_wood$|_stem$|_hyphae$|_leaves$|_wart_block$)/;
+/** Wild plants and snow layers. Not crops, and not a player's torch, rail or carpet. */
+const WILD = /(grass$|fern$|flower|tulip|dandelion|poppy|orchid|allium|bluet|daisy|cornflower|lily_of_the_valley|wither_rose|vine$|sapling$|mushroom$|deadbush|dead_bush|snow_layer$)/;
+
+/** @param {string} id */
+export const isTerrain = (id) => TERRAIN.test(id);
+/** @param {string} id */
+export const isDirtPath = (id) => DIRT_PATH_IDS.has(id);
+/** @param {string} id */
+export const isLiquidId = (id) => /water|lava/.test(id ?? "");
+/** Grass, coarse dirt, rooted dirt and podzol are fill, placed as dirt. @param {string} id */
+export const isFillSource = (id) => FILL.test(id) || FILL_AS_DIRT.test(id);
+/** The block id to place for a fill source. @param {string} id */
+export const placeFillAs = (id) => (FILL_AS_DIRT.test(id) ? "minecraft:dirt" : FILL.test(id) ? id : undefined);
+/** @param {string} id */
+export const isClearExtra = (id) => CLEAR_EXTRA.test(id);
+/** @param {string} id */
+export const isWildPlant = (id) => !!id && !CROP_SPACE.test(id) && WILD.test(id) && !/torch|rail|sign|button|lever|pressure_plate|carpet|light/.test(id);
+/**
+ * A player build (or anything else we must not reshape) in a column.
+ * Clear site still treats logs, leaves and wild plants as clearable, not as builds.
+ * @param {string} id @param {boolean} [clearSite]
+ */
+export function isColumnBuild(id, clearSite = false) {
+  if (!id || AIR.has(id) || isLiquidId(id)) return false;
+  if (isTerrain(id) || isWildPlant(id) || ORE.test(id)) return false;
+  if (clearSite && isClearExtra(id)) return false;
+  return true;
+}
+/** Dirt family underfoot, so a fill prefers dirt. @param {string} id */
+export const isDirtFamily = (id) => /grass_block|dirt|coarse_dirt|rooted_dirt|podzol|mycelium|mud|grass_path|dirt_path|farmland/.test(id ?? "");
 
 /** Friendly block name: "minecraft:deepslate_diamond_ore" -> "deepslate diamond ore". @param {string} id */
 export const blockName = (id) => id.replace(/^minecraft:/, "").replace(/_/g, " ");
