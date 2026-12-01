@@ -119,6 +119,46 @@ export function isDoorway(b) {
 }
 /** A closed door or gate it should open to pass (wooden only). @param {import("@minecraft/server").Block} b */
 export const needsOpening = (b) => DOORWAY.test(b.typeId) && !IRON_DOOR.test(b.typeId) && !isOpen(b);
+/**
+ * A wooden door or fence gate the worker may open and shut. Iron and trapdoors are not:
+ * iron stays as found, and trapdoors are not doorways it closes behind itself.
+ * @param {import("@minecraft/server").Block | undefined} b
+ */
+export function isWoodPassage(b) {
+  if (!b || /trapdoor$/.test(b.typeId) || IRON_DOOR.test(b.typeId)) return false;
+  return DOORWAY.test(b.typeId);
+}
+/**
+ * The other half of a wooden door, and a neighboring leaf of the same type at the same height
+ * (a double door or double gate), so closing one leaf doesn't leave the doorway half open.
+ * @param {import("@minecraft/server").Dimension} dim @param {{x:number,y:number,z:number}} p
+ * @returns {{x:number,y:number,z:number}[]}
+ */
+export function passageMates(dim, p) {
+  const b = dim.getBlock(p);
+  if (!b || !isWoodPassage(b)) return [];
+  /** @type {{x:number,y:number,z:number}[]} */
+  const out = [];
+  const add = (/** @type {{x:number,y:number,z:number}} */ q) => {
+    if (q.x === p.x && q.y === p.y && q.z === p.z) return;
+    if (out.some((o) => o.x === q.x && o.y === q.y && o.z === q.z)) return;
+    const o = dim.getBlock(q);
+    if (o && o.typeId === b.typeId && isWoodPassage(o)) out.push({ x: q.x, y: q.y, z: q.z });
+  };
+  if (/door$/.test(b.typeId)) {
+    add({ x: p.x, y: p.y + 1, z: p.z });
+    add({ x: p.x, y: p.y - 1, z: p.z });
+  }
+  for (const d of [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }]) {
+    const q = { x: p.x + d.x, y: p.y, z: p.z + d.z };
+    add(q);
+    if (/door$/.test(b.typeId)) {
+      add({ x: q.x, y: q.y + 1, z: q.z });
+      add({ x: q.x, y: q.y - 1, z: q.z });
+    }
+  }
+  return out;
+}
 /** Opens or closes a door or gate. Returns true if it changed. @param {import("@minecraft/server").Block} b @param {boolean} open */
 export function setOpen(b, open) {
   try {
@@ -136,10 +176,51 @@ export function passable(dim, p) {
   if (!b) return false;
   return b.isAir || b.isLiquid || SOFT.test(b.typeId) || CROP_SPACE.test(b.typeId) || LIGHT.test(b.typeId) || isDoorway(b);
 }
-/** Extra path cost for standing in a crop, so a route around the field wins when one exists. @param {import("@minecraft/server").Dimension} dim @param {{x:number,y:number,z:number}} p */
+/** Floors a worker prefers, the way a villager prefers a path (cost 0). */
+const PATH_FLOOR = new Set(["minecraft:grass_path", "minecraft:dirt_path"]);
+/** Floors that cost 1: stone, cobblestone, stone bricks, sandstone, and wood planks. */
+const EASY_FLOOR = new Set([
+  "minecraft:stone", "minecraft:cobblestone",
+  "minecraft:stone_bricks", "minecraft:mossy_stone_bricks", "minecraft:cracked_stone_bricks", "minecraft:chiseled_stone_bricks",
+  "minecraft:sandstone", "minecraft:cut_sandstone", "minecraft:chiseled_sandstone", "minecraft:smooth_sandstone",
+  "minecraft:red_sandstone", "minecraft:cut_red_sandstone", "minecraft:chiseled_red_sandstone", "minecraft:smooth_red_sandstone",
+  "minecraft:planks",
+]);
+const WOOD_TYPES = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak", "bamboo", "crimson", "warped"];
+for (const w of WOOD_TYPES) EASY_FLOOR.add(`minecraft:${w}_planks`);
+/** Stair and slab bases of those same floors (block ids drop the plural on stone bricks). */
+const EASY_SHAPE = new Set([
+  "stone", "cobblestone", "stone_brick", "mossy_stone_brick",
+  "sandstone", "red_sandstone", "smooth_sandstone", "cut_sandstone", "smooth_red_sandstone", "cut_red_sandstone",
+  ...WOOD_TYPES,
+]);
+/** Vanilla job sites and this pack's sieve. Barrels and chests are storage, not job blocks. */
+const JOB_FLOOR = new Set([
+  "minecraft:composter", "minecraft:lectern", "minecraft:blast_furnace", "minecraft:smoker",
+  "minecraft:smithing_table", "minecraft:grindstone", "minecraft:stonecutter", "minecraft:loom",
+  "minecraft:cartography_table", "minecraft:fletching_table", "minecraft:brewing_stand",
+  "minecraft:cauldron", "minecraft:bell", "crew:sieve",
+]);
+/** @param {string} id */
+function easyFloor(id) {
+  if (EASY_FLOOR.has(id)) return true;
+  const shape = /^minecraft:(.+)_(stairs|slab)$/.exec(id);
+  return !!shape && EASY_SHAPE.has(shape[1]);
+}
+/**
+ * What it costs to step onto this cell. Crops are the standing cell (as before). Everything else
+ * is the floor under it: dirt path 0, stone and planks 1, beds and job blocks 50, the rest 3.
+ * A route around a field, a bed, or a workstation wins when one exists.
+ * @param {import("@minecraft/server").Dimension} dim @param {{x:number,y:number,z:number}} p
+ */
 export function footCost(dim, p) {
-  const id = dim.getBlock(p)?.typeId ?? "";
-  return CROP_SPACE.test(id) ? 24 : 1;
+  const standId = dim.getBlock(p)?.typeId ?? "";
+  if (CROP_SPACE.test(standId)) return 24;
+  const floorId = dim.getBlock({ x: p.x, y: p.y - 1, z: p.z })?.typeId ?? "";
+  if (PATH_FLOOR.has(floorId)) return 0;
+  if (floorId === "minecraft:bed" || JOB_FLOOR.has(floorId)) return 50;
+  if (easyFloor(floorId)) return 1;
+  return 3;
 }
 
 /**

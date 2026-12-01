@@ -79,6 +79,11 @@ server, which runs as SYSTEM: `C:\Windows\System32\config\systemprofile\AppData\
 - [ ] The menu shows up to 14 days of journal. After you have been away, opening the worker shows a "while you were away" line. Logging in does not put that recap in chat.
 - [ ] Give an order at night: the worker stays up until the order is done.
 - [ ] With dev mode on, "Set the nearest worker to Master" and "Give the nearest worker a sample journal" work on the closest worker within 8 blocks.
+**Walking (move like a villager; mock-tested, playtest still open)**
+- [ ] W1. In an open yard, a worker walks straight toward work, not only in right-angle steps. It does not hover or pass through a block. A 2-block hole in the floor is walked around, not crossed.
+- [ ] W2. A dirt path that is a little longer than cutting across grass is the way it walks. It walks around a wheat field, a bed, and a workstation (a composter or a sieve) when there is a way around. A row of barrels is not treated like a workstation.
+- [ ] W3. At a corridor corner the body turns over a few ticks and the head leads. Feet stay with the ground when it slows or climbs (no sliding).
+- [ ] W4. Leave a wooden door open and let a worker walk through: it shuts the door once it is past, and the other half of a double door too. Same for a fence gate you left open. An iron door you left open stays open. A closed wooden door still opens, and shuts behind it.
 
 **Sifter (built with this branch, mock-tested; staging first)**
 - [ ] 14. Craft a sieve (eight iron bars around a stick). The icon has a black outline. Place it
@@ -241,8 +246,7 @@ a full server restart: `reload` refuses to re-register it.
 **Doors**
 - [x] 1. A worker walking to a bed inside a house opens the wooden door, walks through and shuts it
       behind it. Same for a fence gate. (Brian, Nov 14)
-- [ ] 2. An iron door: it only walks through if the door is already open. It never breaks a door,
-      gate or trapdoor in a quarry or branch mine.
+- [ ] 2. An iron door: it only walks through if the door is already open, and it leaves that door open. It never breaks a door, gate or trapdoor in a quarry or branch mine. A wooden door or fence gate it walks through shuts behind it, even if you left it open (see W4).
 
 **Quarry: Clear above**
 - [x] 3. Stake a quarry under a hill or tree with Clear above on. The outline shows the full height,

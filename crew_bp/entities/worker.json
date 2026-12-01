@@ -34,6 +34,18 @@
           "range": [0, 4],
           "default": 0,
           "client_sync": true
+        },
+        "crew:walk": {
+          "type": "float",
+          "range": [0.0, 10000.0],
+          "default": 0.0,
+          "client_sync": true
+        },
+        "crew:look": {
+          "type": "float",
+          "range": [-90.0, 90.0],
+          "default": 0.0,
+          "client_sync": true
         }
       }
     },

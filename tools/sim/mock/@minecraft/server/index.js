@@ -77,7 +77,13 @@ class Entity {
   getDynamicProperty(k) { return this.props.get(k); }
   setDynamicProperty(k, v) { if (v === undefined) this.props.delete(k); else this.props.set(k, v); }
   getComponent(n) { return n === "minecraft:inventory" ? { container: this.inv } : undefined; }
-  teleport(loc) { this.location = { ...loc }; log.tele++; }
+  teleport(loc, opts) {
+    this.location = { ...loc };
+    if (opts?.rotation) this.rotation = { x: opts.rotation.x ?? 0, y: opts.rotation.y ?? 0 };
+    if (opts?.facingLocation) this.facingLocation = { ...opts.facingLocation };
+    log.tele++;
+  }
+  getRotation() { return this.rotation ? { x: this.rotation.x, y: this.rotation.y } : { x: 0, y: 0 }; }
   triggerEvent(e) { this.events.push(e); }
   runCommand(c) { return command(c); }
   setProperty(k, v) { (this.eprops ??= new Map()).set(k, v); if (k === "crew:anim") this.anim = v; }

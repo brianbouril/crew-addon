@@ -259,11 +259,7 @@ Builder mid to late game). Each worker's spec sets its exact build.
   needed only distance, so it stopped outside a house wall next to a chest inside. `path.js atGoal`
   now also needs line of sight (`canSee`, moved to `blocks.js`); a blink to a chest lands on the
   nearest standable spot that can see it (`landingNear`) instead of rising straight up.
-- [ ] **Close doors that were already open** (Brian, Nov 15): today it only closes the wooden doors
-  and gates it opened itself (`openDoor` remembers them, `closeDoors` shuts them), so a door left
-  open stays open after it walks through. It should close any wooden door or fence gate it walks
-  through once it's past, open or not (keeps mobs out). Iron doors stay as they are (redstone).
-  Mock test: a house door left open is shut behind the worker.
+- [x] **Close doors that were already open** (Brian, Nov 15; built with Move like a villager, mock-tested, playtest still open): it shuts any wooden door or fence gate it walks through once it's past, even one that was already open, and a double door's other leaf too. Iron doors stay as they are (redstone). Mock test: a house door left open is shut behind the worker.
 - [x] **Remove the Fast pace** (Brian, Nov 14; built Nov 14): the 5x "Fast" pace was for early testing. Take it
   out of the start menus, `/crew:mine` and `/crew:minebox`, the catalog (`pace` param) and the
   guide; workers always dig at player speed (old saved jobs with pace "fast" just run normal).
@@ -412,8 +408,8 @@ Spec: `specs/hauler.md` (ready Nov 18).
 ### v0.9 Loose ends
 - `collect_skipped`: go back with a better tool for blocks it had to leave (the role that left it).
 - `scout`: walk an area without digging and report structures and exposed ores (Miner).
-- **Move like a villager** (Brian, Nov 14; from comparing with Mojang's vanilla villager files in
-  bedrock-samples: `villager_v2.json`, `villager.animation.json`). The Script API can't hand a mob
+- **Move like a villager** (Brian, Nov 14; built on `feat/move-like-a-villager`, mock-tested; playtest the feet, the head lead, and the roads). From comparing with Mojang's vanilla villager files in
+  bedrock-samples: `villager_v2.json`, `villager.animation.json`. The Script API can't hand a mob
   a destination, so travel stays scripted (A* + glide); these make it look and feel vanilla.
   Keep decision 14 throughout: never over air or through blocks.
   1. **Feet that match the ground covered:** the villager's walk cycle advances with distance moved

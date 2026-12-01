@@ -32,6 +32,7 @@ const steps = [
   ["stop, drop off, continue", ["resume_test.mjs"]],
   ["home, sleep, energy", ["life_test.mjs"]],
   ["doors", ["door_test.mjs"]],
+  ["move like a villager", ["movement_test.mjs"]],
   ["quarry, clear above (hill and tree)", ["clear_test.mjs"]],
   ["out of tools: takes one from a chest", ["tool_test.mjs"]],
   ["restart a half-dug quarry", ["restart_test.mjs"]],
