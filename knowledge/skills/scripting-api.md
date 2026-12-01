@@ -40,7 +40,8 @@ Do not import any other `@minecraft/*` module from `crew_bp/scripts/`. Do not se
 | `scripts/settlement.js` | Settlement save data and rules. Imports only `store.js` and `util.js`. Menus stay in `ui.js`. Event wiring stays in `main.js`. |
 | `scripts/hauler.js` | Hauler rounds, depot sorting, and supply delivery (`supply` in `HAUL_JOBS`). Save keys are in `knowledge/domain/pack-conventions.md`. |
 | `scripts/earthworks.js` | Digger cut and fill: flatten, fill, clear_site, trench, moat, terrace, and path. `runner.js` dispatches it. Menus stay in `ui.js` and `marker.js`. |
-| `scripts/smith.js` | Smith forge, smelting, and tool stock. An anvil in the barrel hires the Smith. Block id `crew:forge`. |
+| `scripts/smith.js` | Smith forge, smelting, and tool stock. An anvil in the barrel hires the Smith. Block id `crew:forge`. It does not call `noteWork`. |
+| `scripts/character.js` | Rank, personality, nearby talk, the 14-day journal, and the villager-day plan. `runner.js` still moves the mob. Save keys are in `knowledge/domain/pack-conventions.md`. On `main` at `e0a22bad`, `ROLE_LIST` is Miner through Smith and Smith is index 6. `WORK.Smith` counts `smelted`. |
 | `scripts/plots.js` | Forest and field passes. It does not cook. `catalog.js` jobs: `forest` (Woodcutter) and `field` (Farmer). |
 | `scripts/prospect.js` | Miner prospecting. Places `minecraft:oak_sign` and calls `getComponent("minecraft:sign")?.setText`. If the component is missing, the sign block can still be there and the name stays on `crew:mine`. The mock returns that component for block ids that end in `sign`. |
 | `scripts/sift.js` | Sifter sieve. `block.getRedstonePower()` keeps a powered sieve running. `crew_bp/blocks/sieve.json` sets `redstone_consumer`. The mock is `getRedstonePower` / `setRedstonePower` in `tools/sim/mock/@minecraft/server/index.js`. |
@@ -49,6 +50,10 @@ Do not import any other `@minecraft/*` module from `crew_bp/scripts/`. Do not se
 | `scripts/util.js` | `VERSION` and small helpers. No game state |
 
 Two builders must not edit the same file in the same week. `runner.js` is the one `CLAUDE.md` names specifically.
+
+## Walking
+
+A walk glide in `runner.js` eases body yaw with `teleport` and `rotation: { x: 0, y: rt.yaw }`. `blendYaw` steps about 22.5 degrees a tick. The head lead is the client-synced float `crew:look`. `setLook` clamps the value it writes to −75 through 75. `animation.crew_worker.look` adds `query.property('crew:look')` to the head yaw. `TeleportOptions.facingLocation` turns the whole entity, so that glide does not use it for the lead. `facingLocation` is still used when a worker glances at a player, lies down on a bed, or swings at a block. `crew:walk` is the client-synced distance for the walk cycle (`bumpWalk` wraps it at 10000). Neither float is a saved dynamic property.
 
 ## Adding or changing a Script API call
 
