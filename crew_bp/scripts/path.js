@@ -22,19 +22,21 @@ const key = (/** @type {V3} */ p) => `${p.x},${p.y},${p.z}`;
  * @param {number} reach  arrive when within this distance (block centers)
  * @param {boolean} [beside]  the goal is a block to stand next to (a chest), not on top of
  * @param {number} [maxNodes]  give up after this many (short repositioning walks use a small limit)
+ * @param {boolean} [direct]  aim at the goal. Dig stands use this. Trips do not.
  */
-export function newSearch(dim, from, goal, reach, beside = false, maxNodes = MAX_NODES) {
+export function newSearch(dim, from, goal, reach, beside = false, maxNodes = MAX_NODES, direct = false) {
   const start = floorV(from);
   const s = {
-    dim, start, goal, reach, beside, maxNodes,
+    dim, start, goal, reach, beside, maxNodes, direct,
     /** @type {Map<string, boolean>} */ pass: new Map(),
     /** @type {Map<string, number>} */ g: new Map([[key(start), 0]]),
+    /** @type {Map<string, number>} */ closed: new Map(),
     /** @type {Map<string, V3>} */ came: new Map(),
     /** @type {[number, number, V3][]} */ heap: [],
     seq: 0, expanded: 0,
     /** @type {V3[] | undefined} */ path: undefined,
   };
-  push(s.heap, [h(start, goal), s.seq++, start]);
+  push(s.heap, [h(start, goal, direct), s.seq++, start]);
   return s;
 }
 
@@ -43,8 +45,12 @@ export function newSearch(dim, from, goal, reach, beside = false, maxNodes = MAX
  * beats a short cut across grass. Octile distance, not Manhattan, so diagonals aren't punished.
  * @param {V3} a @param {V3} b
  */
-function h(a, b) {
+function h(a, b, direct) {
   const dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y), dz = Math.abs(a.z - b.z);
+  // A known dig stand is a few blocks away, often across a drop. Aim straight at it,
+  // the way pathing did before villager costs. A trip keeps the small guide so a dirt
+  // path still beats a short cut across grass.
+  if (direct) return 1.2 * Math.max(dx + dz, dy);
   const diag = Math.min(dx, dz), straight = Math.max(dx, dz) - diag;
   return 0.35 * (straight + diag * DIAG_COST + dy);
 }
@@ -102,7 +108,9 @@ function* neighbors(s, c) {
       if (free(s, u) && free(s, { x: u.x, y: u.y + 1, z: u.z }) && free(s, { x: c.x, y: c.y + 2, z: c.z })) yield { p: u, cost: 20 + footCost(s.dim, u) };
     }
   }
-  // level diagonals only. Both side cells stay open so the step doesn't cut a solid corner.
+  // Dig stands stay on the old cardinal steps. A diagonal glide clips the hole being cut.
+  // Trips may cut a clear corner: both side cells stay open.
+  if (s.direct) return;
   for (const d of DIAG4) {
     const n = { x: c.x + d.x, y: c.y, z: c.z + d.z };
     if (!bodyFree(s, n) || !hasFloor(s, n)) continue;
@@ -203,6 +211,10 @@ export function advance(s, budget) {
     const c = top[2];
     const kc = key(c);
     const gc = /** @type {number} */ (s.g.get(kc));
+    // Diagonal steps leave stale heap entries. Expanding those again used up a short
+    // dig-stand search before it reached the goal.
+    if ((s.closed.get(kc) ?? Infinity) <= gc) continue;
+    s.closed.set(kc, gc);
     if (atGoal(s.dim, c, goalC, s.reach, s.beside)) {
       /** @type {V3[]} */
       const path = [];
@@ -222,7 +234,7 @@ export function advance(s, budget) {
       if (old !== undefined && old <= ng) continue;
       s.g.set(kp, ng);
       s.came.set(kp, c);
-      push(s.heap, [ng + h(p, goalC), s.seq++, p]);
+      push(s.heap, [ng + h(p, goalC, s.direct), s.seq++, p]);
     }
   }
   return "searching";

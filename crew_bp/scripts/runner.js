@@ -908,7 +908,7 @@ function stepDig(rt) {
     case "return": {
       e.setProperty("crew:anim", rt.walk?.path ? 1 : 0);
       // a spot picked to see a block better is only worth it on foot: no shortcut there
-      const r = walkTo(rt, st.stand ?? startCell(job), st.stand ? 0.5 : 1.8, false, !!st.view);
+      const r = walkTo(rt, st.stand ?? startCell(job), st.stand ? 0.5 : 1.8, false, !!st.view, !!st.stand);
       if (r === "failed") st.stay = st.i; // can't get there: dig this one from where it is
       if (r !== "moving") {
         st.view = undefined;
@@ -1862,10 +1862,12 @@ function feetOk(dim, pos) {
  * Falls back to a reported shortcut (teleport) if no route exists.
  * `beside`: the goal is a chest or barrel to stand next to, never on top of.
  * `noShortcut`: if there's no way there on foot, give up ("failed") instead of teleporting.
- * @param {Runtime} rt @param {V3} goal @param {number} reach @param {boolean} [beside] @param {boolean} [noShortcut]
+ * `toStand`: the goal is a known dig stand. Path straight there. Trips stay on villager costs.
+ * @param {Runtime} rt @param {V3} goal @param {number} reach @param {boolean} [beside] @param {boolean} [noShortcut] @param {boolean} [toStand]
  * @returns {"moving" | "arrived" | "failed"}
  */
-function walkTo(rt, goal, reach, beside = false, noShortcut = false) {
+function walkTo(rt, goal, reach, beside = false, noShortcut = false, toStand = false) {
+  const direct = !!toStand || !!noShortcut;
   const e = rt.e;
   const dim = e.dimension;
   if (!rt.walk || !sameV(rt.walk.goal, goal) || rt.walk.reach !== reach) {
@@ -1906,7 +1908,7 @@ function walkTo(rt, goal, reach, beside = false, noShortcut = false) {
   }
   if (!w.path) {
     if (atGoal(dim, floorV(e.location), goal, reach, beside)) return done();
-    w.search ??= newSearch(dim, e.location, goal, reach, beside, noShortcut ? 1500 : undefined);
+    w.search ??= newSearch(dim, e.location, goal, reach, beside, noShortcut ? 1500 : undefined, direct);
     const r = advance(w.search, SEARCH_BUDGET);
     if (r === "searching") return "moving";
     if (r === "failed") {
@@ -1916,7 +1918,9 @@ function walkTo(rt, goal, reach, beside = false, noShortcut = false) {
       }
       return blink(rt, goal);
     }
-    w.path = smoothPath(dim, floorV(e.location), w.search.path ?? []);
+    const raw = w.search.path ?? [];
+    // A dig stand is already the careful route. Straightening it can glide across the hole being cut.
+    w.path = direct ? raw.slice() : smoothPath(dim, floorV(e.location), raw);
     w.search = undefined;
     w.idx = 0;
   }
@@ -1930,7 +1934,7 @@ function walkTo(rt, goal, reach, beside = false, noShortcut = false) {
     return "moving";
   }
   const cur = floorV(e.location);
-  const straight = lineWalkable(dim, cur, next);
+  const straight = !direct && lineWalkable(dim, cur, next);
   const flat = Math.max(Math.abs(next.x - cur.x), Math.abs(next.z - cur.z));
   const dyCells = next.y - cur.y;
   const oneStep = flat <= 1 && dyCells <= 1 && dyCells >= -3;

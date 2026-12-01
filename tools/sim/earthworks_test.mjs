@@ -375,6 +375,17 @@ let stair = false;
 for (let x = Q.x; x < Q.x + 4 && !stair; x++) for (let z = Q.z; z < Q.z + 4 && !stair; z++) if (!air(idAt({ x, y: 63, z })) && !/torch/.test(idAt({ x, y: 63, z }) ?? "")) stair = true;
 check("a small quarry with clear above still digs and leaves a stair", qRun.done && hillGone && floorDug && stair, { done: qRun.done, hillGone, floorDug, stair });
 
+// The only route is about 50 blocks of stone (the mock's default floor). A search that
+// floods cheap ground gives up inside 1500 cells; a dig walk aims straight at the stand.
+for (let x = 2298; x <= 2299; x++) for (let z = 2300; z <= 2301; z++) ow.setBlockType({ x, y: 65, z }, "minecraft:dirt");
+const farChest = chestAt({ x: 2248, y: 65, z: 2300 });
+const { e: far } = spawnWorker(ow, { x: 2248.5, y: 65, z: 2300.5 }, owner, "Farley", tools());
+dispatch(by, { worker: "Farley", job: "flatten", params: { from: [2298, 64, 2300], to: [2299, 64, 2301], deposit: [farChest.x, farChest.y, farChest.z], keep: "nothing" } });
+const farRun = runJob(far, 80000);
+let farLeft = 0;
+for (let x = 2298; x <= 2299; x++) for (let z = 2300; z <= 2301; z++) if (!air(idAt({ x, y: 65, z }))) farLeft++;
+check("a flatten stand across a stone plain is reached and dug", farRun.done && far.location.x >= 2288 && farLeft <= 1, { done: farRun.done, x: Math.floor(far.location.x), farLeft });
+
 console.log = out;
 if (fails.length) {
   console.log(`${passed} passed, ${fails.length} failed`);
