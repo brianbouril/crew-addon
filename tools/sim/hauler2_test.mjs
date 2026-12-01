@@ -40,6 +40,12 @@ const A1 = { x: 5520, y: 65, z: 5503 }, A2 = { x: 5550, y: 65, z: 5503 }, A3 = {
 const a1 = chest(A1), a2 = chest(A2), a3 = chest(A3);
 const digA = spawnWorker(ow, { x: 5518.5, y: 65, z: 5508.5 }, { id: "p1", name: "Brian" }, "DigA", [new ItemStack("minecraft:iron_shovel")]).e;
 const minA = spawnWorker(ow, { x: 5548.5, y: 65, z: 5507.5 }, { id: "p1", name: "Brian" }, "MinA", [new ItemStack("minecraft:iron_pickaxe")]).e;
+// not low, so a daily round's supply trip does not move counted depot goods into them
+for (const [w, spare] of [[digA, "minecraft:stone_shovel"], [minA, "minecraft:stone_pickaxe"]]) {
+  w.inv.setItem(2, new ItemStack(spare));
+  w.inv.setItem(6, new ItemStack("minecraft:torch", 64));
+  w.inv.setItem(7, new ItemStack("minecraft:bread", 8));
+}
 drop(digA, A1, "DigA's chest");
 drop(minA, A2, "MinA's chest");
 const HA = spawnWorker(ow, { x: 5502.5, y: 65, z: 5497.5 }, { id: "p1", name: "Brian" }, "Hauly", gear()).e;
@@ -239,6 +245,9 @@ check("setup: Dee joins Annton", addMember(byAnn, SB(), { id: "p4", name: "Dee" 
 const B1 = { x: 6020, y: 65, z: 6001 };
 const b1 = chest(B1);
 const digB = spawnWorker(ow, { x: 6018.5, y: 65, z: 6004.5 }, { id: "p2", name: "Ann" }, "DigB", [new ItemStack("minecraft:iron_shovel")]).e;
+digB.inv.setItem(2, new ItemStack("minecraft:stone_shovel"));
+digB.inv.setItem(6, new ItemStack("minecraft:torch", 64));
+digB.inv.setItem(7, new ItemStack("minecraft:bread", 8));
 drop(digB, B1, "DigB's chest");
 const HB = spawnWorker(ow, { x: 6003.5, y: 65, z: 5995.5 }, { id: "p2", name: "Ann" }, "Toter", gear()).e;
 const hbName = meta(HB).name;

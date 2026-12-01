@@ -219,6 +219,11 @@ export const JOBS = {
     description: "Hauler only. Do a round now: walk its route of pickup chests (the settlement's drop-off chests and its stake pickup points, nearest first), carry everything to the settlement's depot and sort it into the depot's chests. It also does this by itself three times a day.",
     params: {},
   },
+  supply: {
+    roles: ["Hauler"],
+    description: "Hauler only. Deliver supplies now: torches, food and one spare tool from the depot (then other settlement storage, and new tools from the Smith's chest) straight into workers who are running low. Worn tools go back to the Smith. Never a home chest.",
+    params: {},
+  },
   round: {
     roles: ["Hauler"],
     hidden: true, // the routine starts rounds; players use haul_now
@@ -260,7 +265,7 @@ export function roleRefusal(name, role, jobName) {
   const who = JOBS[jobName]?.roles?.[0] ?? "other";
   const tool = { Digger: "a shovel", Miner: "a pickaxe", Woodcutter: "an axe", Farmer: "a hoe", Hauler: "a bundle and leather boots", Sifter: "a sieve", Smith: "an anvil" }[who] ?? "the right tool";
   const earthWhat = { flatten: "Flattening is", fill: "Filling holes is", clear_site: "Clearing a build site is", trench: "Trenches are", moat: "Moats are", terrace: "Terracing is", path: "Laying a path is" };
-  const what = earthWhat[jobName] ?? (jobName === "quarry" ? "Quarries are" : jobName === "branch_mine" ? "Branch mines are" : jobName === "prospect" ? "Prospecting is" : jobName === "forest" ? "Forests are" : jobName === "field" ? "Fields are" : jobName === "sift" ? "Sifting is" : jobName === "smith" ? "The forge is" : jobName === "haul_now" || jobName === "round" ? "Rounds are" : `'${jobName}' is`);
+  const what = earthWhat[jobName] ?? (jobName === "quarry" ? "Quarries are" : jobName === "branch_mine" ? "Branch mines are" : jobName === "prospect" ? "Prospecting is" : jobName === "forest" ? "Forests are" : jobName === "field" ? "Fields are" : jobName === "sift" ? "Sifting is" : jobName === "smith" ? "The forge is" : jobName === "supply" ? "Delivering supplies is" : jobName === "haul_now" || jobName === "round" ? "Rounds are" : `'${jobName}' is`);
   // a Hauler's role comes from its build, so neither side can switch to or from it in the menu
   const change = who === "Hauler" || role === "Hauler" ? "" : `, or change ${name}'s role in its menu`;
   return `${name} is a ${role}. ${what} a ${who}'s job: build a ${who} (put ${tool} in the barrel first)${change}.`;

@@ -8,7 +8,7 @@ chosen from them. Balance numbers (recipe cost, fuel rounding, stock size, repai
 are recorded so they can be retuned after playtest. They are not open questions. -->
 
 ## Player story
-"I put an anvil in a barrel and a carved pumpkin on top, and I get a Smith. I place a forge, a chest of fuel on top, and a chest underneath. It smelts ore from the depot into ingots, then makes tools, weapons, and armor, and it can repair them. On its own it leaves a couple of wooden tools for each of my workers. When a pickaxe breaks, that worker walks to the Smith's chest and takes a replacement. If there is no Smith, or no tool it is allowed to take, it waits and tells me. It does not craft one at home."
+"I put an anvil in a barrel and a carved pumpkin on top, and I get a Smith. I place a forge, a chest of fuel on top, and a chest underneath. It smelts ore from the depot into ingots, then makes tools, weapons, and armor, and it can repair them. On its own it leaves a couple of wooden tools for each of my workers. When a pickaxe breaks, that worker walks to the Smith's chest and takes a replacement, unless the settlement has a Hauler: then the Hauler brings it (specs/hauler-supplies.md). If there is no Smith, or no tool it is allowed to take, it waits and tells me. It does not craft one at home."
 
 ## Decisions (from Brian, dated)
 - 2026-11-16 (docs/PLAN.md; specs/settlement-layer.md): the Hauler's depot is the central store of raw materials. A Smith takes what it needs from the depot to make tools and weapons, and keeps what it makes in its own storage chest. Both the depot and that chest count in the settlement ledger.
@@ -23,7 +23,7 @@ are recorded so they can be retuned after playtest. They are not open questions.
 - 2026-11-27: **Fuel.** Coal, charcoal, and lava, plus wood and planks.
 - 2026-11-27: **Tiers.** The Smith takes over all tool making. This replaces the Nov 14 rule that a worker crafts a replacement at home (the `craftPickaxe` path). Workers fetch a replacement from the Smith's chest. The fallback when there is no Smith, or no tool it may take, is to wait and say so.
 - 2026-11-27: **Cap.** The default worker cap is 8 now, ahead of the Builder. The Smith is role index 6, after the Sifter (5).
-- 2026-11-27: **Delivery.** Workers walk to the Smith's chest and pick up their tools. The Hauler does not deliver them.
+- 2026-11-27: **Delivery.** Workers walk to the Smith's chest and pick up their tools. Superseded 2026-11-28 by `specs/hauler-supplies.md`: when the settlement has a Hauler, the Hauler brings the replacement from the Smith's output chest or the depot and the worker waits at the job. With no Hauler, the worker still walks to the Smith's chest. With no tool it may take, it waits and says so. The Hauler does deliver tools once that spec is in.
 - 2026-11-27 (specs/dev-mode.md): dev mode can spawn every role. It follows `ROLE_LIST` and does not hardcode a skin index. A Smith is on that list, and dev mode can give a forge.
 - Standing rules that still apply: stable Script API only; never change pack UUIDs or the `crew:` namespace; hard role split (a Smith refuses dig, haul, forest, field, sift, and prospect; those roles refuse the Smith's job); come, stop, resume, status, drop off, and home stay open to every role; the same daily routine; walk, don't teleport; the Smith's chest counts in the ledger once the forge is linked inside a settlement.
 
@@ -122,7 +122,7 @@ Low-quality means wooden. A couple means 2. It walks to a far chest, carries wha
 ### Replacement tools
 When a worker's tool breaks and it has no spare of that kind, it walks to a Smith's output chest (same owner, or the same settlement) and takes one tool of the right kind. It takes the best tier that is **not above** the tool it lost. If it never had a tier, it takes the lowest. A wooden pick that broke does not take a diamond pick. The diamond stays for an order or for a worker that lost a diamond tool.
 
-If there is no linked forge, or no tool it may take, it says so and waits at its deposit. It does not craft at a crafting table. A tool the player puts in the deposit or the home chest is still picked up, as before. `craftPickaxe` is not called by the job loop.
+If the settlement has a Hauler, the worker does not walk: it waits at its deposit and the Hauler brings a tool from the Smith's chest or the depot (`specs/hauler-supplies.md`). With no Hauler, it walks as above. If there is no linked forge, or no tool it may take, it says so and waits at its deposit. It does not craft at a crafting table. A tool the player puts in the deposit or the home chest is still picked up, as before. `craftPickaxe` is not called by the job loop.
 
 ### Saved data
 - World `crew:forges`: JSON map of `"<dimension>|<x>,<y>,<z>"` to `{ fuel }`, unused smelt charges. Removed when that forge block is gone.
@@ -132,7 +132,7 @@ If there is no linked forge, or no tool it may take, it says so and waits at its
 
 ## Out of scope
 - The Builder, and LLM-driven orders.
-- Hauler delivery of the Smith's tools.
+- Hauler delivery of the Smith's tools is `specs/hauler-supplies.md` (2026-11-28), not part of the Smith build.
 - A separate smelting job, a second furnace block, or smelting food.
 - Bows, crossbows, tridents, and chainmail crafting.
 - Netherite without a template and an ingot the chests already hold.

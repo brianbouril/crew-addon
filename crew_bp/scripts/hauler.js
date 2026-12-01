@@ -10,13 +10,14 @@
 // crew:pickups (stake pickup points), crew:rounds (rounds done today), crew:haulOff (stopped by a
 // player: no rounds by itself until Continue), and the round itself in crew:job / crew:state.
 import { BlockPermutation, world } from "@minecraft/server";
-import { CARGO_END, HAUL_SLOTS, KIT_SLOTS, SUPPLY_FIRST, isGear, isHaulerBuild, stash, toolInfo } from "./tools.js";
-import { DAWN, DRAIN_PER_BLOCK, DUSK, EXHAUSTED, FOOD, TIRED, eatOne, energy, isNight, setEnergy } from "./life.js";
+import { CARGO_END, HAUL_SLOTS, KIT_SLOTS, SUPPLY_FIRST, addToKit, isGear, isHaulerBuild, roleKinds, stash, toolInfo } from "./tools.js";
+import { DAWN, DRAIN_PER_BLOCK, DUSK, EXHAUSTED, FOOD, PACKED_FOOD, PACKED_TORCHES, TIRED, eatOne, energy, isFood, isNight, setEnergy } from "./life.js";
 import { dist, floorV, fmt, getJSON, onlinePlayer, setJSON, tell } from "./util.js";
-import { emit, meta, roleOf } from "./workers.js";
+import { emit, loadedWorkers, meta, roleOf } from "./workers.js";
 import { getPlaces } from "./store.js";
 import { addStorage, getSeen, getSettlements, isDepotChest, isStorage, noteChestUse, peopleOf, rosterOf, saveDepotUnits, setDepot, settlementOf, stockAt, storageSpots } from "./settlement.js";
-import { AIR, LIGHT, passable } from "./blocks.js";
+import { AIR, LIGHT, TORCH, passable } from "./blocks.js";
+import { linkedForge, outputPos } from "./smith.js";
 
 export { CARGO_END, HAUL_SLOTS, SUPPLY_FIRST, isGear, isHaulerBuild };
 export const CARGO_FIRST = KIT_SLOTS;
@@ -57,7 +58,13 @@ export const loadTicks = (stacks) => pace(10 + 10 * Math.max(0, stacks));
 export const drainPerBlock = (fill) => DRAIN_PER_BLOCK * 0.5 * (1 + 0.5 * Math.max(0, Math.min(1, fill)));
 
 export const isHauler = (/** @type {Entity} */ e) => roleOf(e) === "Hauler";
-export const HAUL_JOBS = ["round", "haul", "tidy"];
+export const HAUL_JOBS = ["round", "haul", "tidy", "supply"];
+/** A worker is low under this many torches or this much food (Brian, Nov 28). Top up uses the morning restock amounts. */
+export const LOW_TORCHES = 16;
+export const LOW_FOOD = 2;
+/** One tool in use plus one spare. */
+const TOOL_TARGET = 2;
+const MAIN_KIND = { Miner: "pickaxe", Digger: "shovel", Woodcutter: "axe", Farmer: "hoe" };
 export const isHaulJob = (/** @type {any} */ job) => HAUL_JOBS.includes(job?.type);
 
 /**
@@ -450,7 +457,8 @@ export function haulerIdle(e, ctx) {
   if (!d || d.dim !== e.dimension.id) return;
   if (energy(e) < EXHAUSTED) return ctx.startRest(e, "tired");
   // a round that was interrupted (an order, a restart in the middle of an order) carries on
-  if (getJSON(e, "crew:paused", undefined)?.job?.type === "round") {
+  const pausedType = getJSON(e, "crew:paused", undefined)?.job?.type;
+  if (pausedType === "round" || pausedType === "supply") {
     ctx.resumeJob(e);
     return;
   }
@@ -459,8 +467,11 @@ export function haulerIdle(e, ctx) {
   const go = (sl, only) => {
     const r = roundJob(e, sl, only);
     if (!r.ok) return;
-    // nothing to collect and nothing carried: the round is skipped quietly
-    if (!r.job.route.length && !cargoUsed(e)) return;
+    // nothing to collect and nothing carried: the round is skipped quietly, but a daily round still delivers
+    if (!r.job.route.length && !cargoUsed(e)) {
+      if (sl === "morning" || sl === "midday" || sl === "evening") e.setDynamicProperty("crew:supplyAfter", sl);
+      return;
+    }
     ctx.startJob(e, r.job);
     const n = r.job.route.length;
     emit(e, "round_started", { slot: sl, chests: n }, sl === "extra" ? (n ? `${r.job.route[0].label} is nearly full: going to fetch it.` : "taking what I carry to the depot.") : `off on my ${SLOT_WORDS[/** @type {keyof typeof SLOT_WORDS} */ (sl)]} (${n} chest${n === 1 ? "" : "s"}).`);
@@ -468,7 +479,27 @@ export function haulerIdle(e, ctx) {
   if (slot) {
     setJSON(e, "crew:rounds", [...roundsDone(e), slot]);
     e.setDynamicProperty("crew:roundsDay", today());
-    return go(slot);
+    go(slot);
+    if (getJSON(e, "crew:job", undefined)) return;
+  }
+  const after = e.getDynamicProperty("crew:supplyAfter");
+  if (after) {
+    e.setDynamicProperty("crew:supplyAfter", undefined);
+    if (lowWorkers(e).length || wornSpots(e, d).length) {
+      const job = makeSupplyJob(e, String(after));
+      if (job) {
+        ctx.startJob(e, job);
+        return;
+      }
+    }
+  }
+  const urgent = urgentKey(e);
+  if (urgent && e.getDynamicProperty("crew:urgentDone") !== urgent) {
+    const job = makeSupplyJob(e, "urgent");
+    if (job) {
+      ctx.startJob(e, job);
+      return;
+    }
   }
   const full = nearlyFull(e);
   if (full) return go("extra", [full]);
@@ -508,6 +539,7 @@ export function stepHaul(rt, ctx) {
   e.setProperty("crew:anim", rt.walk?.path ? 1 : 0);
   if (job.type === "round") return stepRound(rt, ctx, inv);
   if (job.type === "haul") return stepHaulJob(rt, ctx, inv);
+  if (job.type === "supply") return stepSupply(rt, ctx, inv);
   return stepTidy(rt, ctx);
 }
 
@@ -595,11 +627,24 @@ function stepRound(rt, ctx, inv) {
     case "loading":
       e.setProperty("crew:anim", 0);
       if (--st.pause > 0) return;
+      // an urgent delivery waits until this chest is finished, then the picked-up items go to the depot first
       if (cargo(inv).length >= HAUL_SLOTS) {
+        if (shouldDivert(e, st)) {
+          st.didUrgent = true;
+          st.divert = true;
+        }
         st.phase = "to_depot";
         return;
       }
       st.idx = (st.idx ?? 0) + 1;
+      if (shouldDivert(e, st)) {
+        st.didUrgent = true;
+        if (cargo(inv).length) {
+          st.divert = true;
+          st.phase = "to_depot";
+        } else startSupplyFromRound(rt, ctx);
+        return;
+      }
       st.phase = "to_pickup";
       return;
     case "to_depot":
@@ -612,6 +657,11 @@ function stepRound(rt, ctx, inv) {
     case "fetch_chests":
     case "wait_full":
       return storeStep(rt, ctx, inv, d, () => {
+        // urgent trip: the chest is done and what was picked up is in the depot, then deliver
+        if (st.divert && !stopping(e)) {
+          st.divert = false;
+          if (startSupplyFromRound(rt, ctx)) return;
+        }
         // all stored: on with the route (it came back full), or done
         if (!stopping(e) && (st.idx ?? 0) < (job.route ?? []).length) st.phase = job.tickingArea ? "to_pickup" : "area";
         else finishRound(rt, ctx);
@@ -651,6 +701,7 @@ function finishRound(rt, ctx) {
   const why = stopping(e);
   const n = (job.route ?? []).length;
   if (n) emit(e, "round_done", { slot: job.slot, chests: n, stored: st.stored ?? 0 }, `${SLOT_WORDS[/** @type {keyof typeof SLOT_WORDS} */ (job.slot)] ?? "round"} done: ${st.stored ?? 0} stack${st.stored === 1 ? "" : "s"} put away in the depot.`);
+  if (job.slot === "morning" || job.slot === "midday" || job.slot === "evening") e.setDynamicProperty("crew:supplyAfter", job.slot);
   ctx.stopJob(e, undefined, true);
   if (why) ctx.startRest(e, why);
 }
@@ -1317,11 +1368,725 @@ function doTidy(d, t) {
   return n;
 }
 
+// ---------- delivering supplies (specs/hauler-supplies.md) ----------
+// Torches, food and one spare tool go straight into the worker's inventory. Sources are the depot,
+// then other settlement storage, then the Smith's output chest for new tools. Worn tools in a
+// drop-off (or already sorted into the depot) go back to that chest. Never a home chest, and never
+// a worker's kit. Daily rounds set crew:supplyAfter; running out of tools or torches is an urgent trip.
+
+/** @param {Entity} worker @param {string} kind */
+function lostCap(worker, kind) {
+  const v = worker.getDynamicProperty("crew:lostTier");
+  const k = worker.getDynamicProperty("crew:lostKind");
+  if (typeof v === "number" && (!k || k === kind)) return v;
+  return 0;
+}
+
+/** Tool-using workers of this Hauler's settlement who are loaded. @param {Entity} e */
+function mates(e) {
+  const m = meta(e);
+  const s = settlementOf({ id: m.ownerId, name: m.ownerName });
+  const ids = new Set(s ? peopleOf(s).map((p) => p.id) : [m.ownerId]);
+  return loadedWorkers().filter((w) => w.isValid && w.id !== e.id && ids.has(meta(w).ownerId));
+}
+
+/**
+ * What this worker still needs, or undefined when they are not low and not empty.
+ * A spare is a second tool of the main kind. Out of tools means none of that kind.
+ * @param {Entity} worker
+ */
+export function workerNeeds(worker) {
+  const kind = MAIN_KIND[/** @type {keyof typeof MAIN_KIND} */ (roleOf(worker))];
+  if (!kind) return undefined;
+  const inv = invOf(worker);
+  if (!inv) return undefined;
+  let torches = 0, food = 0, tools = 0, best = -1;
+  for (let i = 0; i < inv.size; i++) {
+    const it = inv.getItem(i);
+    if (!it) continue;
+    if (it.typeId === TORCH) torches += it.amount;
+    else if (isFood(it.typeId)) food += it.amount;
+    const info = toolInfo(it);
+    if (info?.kind === kind) {
+      tools++;
+      if (info.tier > best) best = info.tier;
+    }
+  }
+  const spare = Math.max(0, tools - 1);
+  const low = torches < LOW_TORCHES || food < LOW_FOOD || spare < 1;
+  const outTools = tools === 0;
+  const outTorches = torches === 0;
+  if (!low && !outTools && !outTorches) return undefined;
+  return {
+    id: worker.id,
+    name: meta(worker).name,
+    kind,
+    cap: best >= 0 ? best : lostCap(worker, kind),
+    torches: Math.max(0, PACKED_TORCHES - torches),
+    food: Math.max(0, PACKED_FOOD - food),
+    tools: Math.max(0, TOOL_TARGET - tools),
+    outTools,
+    outTorches,
+  };
+}
+
+/** @param {Entity} e */
+function lowWorkers(e) {
+  return mates(e).map(workerNeeds).filter((/** @type {any} */ n) => !!n);
+}
+/** Out of the main tool, or out of torches. @param {Entity} e */
+function urgentWorkers(e) {
+  return lowWorkers(e).filter((n) => n.outTools || n.outTorches);
+}
+/** @param {Entity} e */
+function urgentKey(e) {
+  return urgentWorkers(e).map((n) => `${n.id}:${n.outTools ? "t" : ""}${n.outTorches ? "c" : ""}`).sort().join(",");
+}
+/** @param {Entity} e */
+function rememberUrgent(e) {
+  e.setDynamicProperty("crew:urgentDone", urgentKey(e));
+}
+
+/** @param {Entity} worker */
+export function settlementHasHauler(worker) {
+  const m = meta(worker);
+  const s = settlementOf({ id: m.ownerId, name: m.ownerName });
+  const ids = new Set(s ? peopleOf(s).map((p) => p.id) : [m.ownerId]);
+  if (loadedWorkers().some((e) => e.isValid && e.id !== worker.id && roleOf(e) === "Hauler" && ids.has(meta(e).ownerId))) return true;
+  if (!s) return false;
+  const seen = getSeen();
+  return rosterOf(s).some((r) => r.id !== worker.id && seen[r.id]?.role === "Hauler");
+}
+
+/**
+ * Is an undamaged tool of these kinds, at or below cap, sitting in the depot, other storage, or a Smith's chest?
+ * @param {Entity} worker @param {string | string[]} kinds @param {number | undefined} maxTier
+ */
+function replacementWaiting(worker, kinds, maxTier) {
+  const list = Array.isArray(kinds) ? kinds : [kinds];
+  const cap = maxTier === undefined ? 0 : maxTier;
+  const m = meta(worker);
+  const s = settlementOf({ id: m.ownerId, name: m.ownerName });
+  /** @type {{dim: string, x: number, y: number, z: number}[]} */
+  const spots = [];
+  if (s?.depot) for (const u of s.depot.units) for (const c of u.cells) spots.push({ dim: s.depot.dim, x: c.x, y: c.y, z: c.z });
+  if (s) spots.push(...storageSpots(s));
+  const people = new Set(s ? peopleOf(s).map((p) => p.id) : [m.ownerId]);
+  for (const sm of loadedWorkers()) {
+    if (!sm.isValid || roleOf(sm) !== "Smith" || !people.has(meta(sm).ownerId)) continue;
+    const link = linkedForge(sm);
+    if (!link || link.dim !== worker.dimension.id) continue;
+    const p = outputPos(link);
+    spots.push({ dim: link.dim, x: p.x, y: p.y, z: p.z });
+  }
+  const homes = homeChestKeys();
+  for (const sp of spots) {
+    if (!sp.dim || sp.dim !== worker.dimension.id || homes.has(keyOf(sp))) continue;
+    const c = containerAt(sp.dim, sp);
+    if (!c) continue;
+    for (let i = 0; i < c.size; i++) {
+      const it = c.getItem(i);
+      const info = toolInfo(it);
+      if (!info || !list.includes(info.kind) || info.tier > cap) continue;
+      const dmg = it?.getComponent("minecraft:durability")?.damage ?? 0;
+      if (dmg === 0) return true;
+    }
+  }
+  return false;
+}
+
+/** @param {Entity} worker @param {string | string[]} kinds @param {number | undefined} maxTier */
+export function haulerWaitLine(worker, kinds, maxTier) {
+  const list = (Array.isArray(kinds) ? kinds : [kinds]).join(" or ");
+  if (replacementWaiting(worker, kinds, maxTier)) return `A Hauler will bring a ${list}. I'll wait here. I won't make one at home.`;
+  return `There's no ${list} I can take, so I'll wait. I won't make one at home.`;
+}
+
+/** Smith's output chests for this settlement. @param {Entity} e @returns {Spot[]} */
+function smithSpots(e) {
+  /** @type {Spot[]} */
+  const out = [];
+  for (const w of mates(e)) {
+    if (roleOf(w) !== "Smith") continue;
+    const link = linkedForge(w);
+    if (!link || link.dim !== e.dimension.id) continue;
+    const p = outputPos(link);
+    out.push({ dim: link.dim, x: p.x, y: p.y, z: p.z, label: `${meta(w).name}'s chest` });
+  }
+  return out;
+}
+/** @param {Depot | undefined} d @returns {Spot[]} */
+function depotSpots(d) {
+  if (!d) return [];
+  return d.units.flatMap((u) => u.cells.map((c) => ({ dim: d.dim, x: c.x, y: c.y, z: c.z, label: "the depot" })));
+}
+/** Storage that is not the depot, a home, a drop-off, a pickup, or a Smith's chest. @param {Entity} e @param {Depot} d @returns {Spot[]} */
+function otherStorage(e, d) {
+  const s = settlementFor(e);
+  if (!s) return [];
+  const skip = new Set([...homeChestKeys(), ...depotSpots(d).map(keyOf), ...smithSpots(e).map(keyOf), ...pickupSpots(e).map(keyOf)]);
+  for (const w of mates(e)) {
+    const dep = getJSON(w, "crew:lastDeposit", undefined);
+    if (dep?.dim) skip.add(keyOf(dep));
+  }
+  return storageSpots(s).filter((sp) => sp.dim === e.dimension.id && !skip.has(keyOf(sp)));
+}
+
+/** @param {import("@minecraft/server").ItemStack | undefined} it */
+function damageOf(it) {
+  return it?.getComponent("minecraft:durability")?.damage ?? 0;
+}
+
+/** Kinds the settlement's tool workers use. @param {Entity} e */
+function usedKinds(e) {
+  const kinds = new Set();
+  for (const w of mates(e)) for (const k of roleKinds(roleOf(w))) kinds.add(k);
+  return kinds;
+}
+
+/**
+ * Drop-offs and depot chests that hold a damaged tool of a kind a worker here uses.
+ * @param {Entity} e @param {Depot} d @returns {Spot[]}
+ */
+function wornSpots(e, d) {
+  const kinds = usedKinds(e);
+  const smith = new Set(smithSpots(e).map(keyOf));
+  const homes = homeChestKeys();
+  /** @type {Spot[]} */
+  const spots = [];
+  for (const w of mates(e)) {
+    const dep = getJSON(w, "crew:lastDeposit", undefined);
+    if (dep?.dim === e.dimension.id) spots.push({ dim: dep.dim, x: Math.floor(dep.x), y: Math.floor(dep.y), z: Math.floor(dep.z), label: dep.label ?? `${meta(w).name}'s drop-off` });
+  }
+  spots.push(...depotSpots(d));
+  const seen = new Set();
+  return spots.filter((sp) => {
+    const k = keyOf(sp);
+    if (seen.has(k) || homes.has(k) || smith.has(k)) return false;
+    seen.add(k);
+    const c = containerAt(sp.dim, sp);
+    if (!c) return false;
+    for (let i = 0; i < c.size; i++) {
+      const it = c.getItem(i);
+      const info = toolInfo(it);
+      if (info && kinds.has(info.kind) && damageOf(it) > 0) return true;
+    }
+    return false;
+  });
+}
+
+/** @param {Entity} e */
+function aggregateNeed(e) {
+  /** @type {{kind: string, cap: number, n: number}[]} */
+  const tools = [];
+  let torches = 0, food = 0;
+  for (const n of lowWorkers(e)) {
+    torches += n.torches;
+    food += n.food;
+    if (n.tools > 0) tools.push({ kind: n.kind, cap: n.cap, n: n.tools });
+  }
+  // subtract what is already in the cargo, so a resumed trip does not take a second copy
+  const inv = invOf(e);
+  if (inv) {
+    for (const { item } of cargo(inv)) {
+      if (item.typeId === TORCH) torches = Math.max(0, torches - item.amount);
+      else if (isFood(item.typeId)) food = Math.max(0, food - item.amount);
+      else if (damageOf(item) === 0) {
+        const info = toolInfo(item);
+        const row = info && tools.find((t) => t.kind === info.kind && t.n > 0 && info.tier <= t.cap);
+        if (row) row.n--;
+      }
+    }
+  }
+  return { torches, food, tools };
+}
+/** @param {{torches: number, food: number, tools: {n: number}[]}} need */
+function needMet(need) {
+  return need.torches <= 0 && need.food <= 0 && need.tools.every((t) => t.n <= 0);
+}
+
+/**
+ * Moves up to `max` of matching stacks from cargo into `to`. Returns how many stacks moved.
+ * @param {Container} from @param {Container} to @param {(it: import("@minecraft/server").ItemStack) => boolean} match @param {number} max
+ */
+function moveMatch(from, to, match, max) {
+  let stacks = 0, left = max;
+  for (let i = KIT_SLOTS; i < Math.min(CARGO_END, from.size) && left > 0; i++) {
+    const it = from.getItem(i);
+    if (!it || !match(it)) continue;
+    const n = Math.min(left, it.amount);
+    const part = it.clone();
+    part.amount = n;
+    const rest = stash(to, part);
+    const moved = n - (rest?.amount ?? 0);
+    if (!moved) continue;
+    if (it.amount - moved > 0) {
+      it.amount -= moved;
+      from.setItem(i, it);
+    } else from.setItem(i, undefined);
+    left -= moved;
+    stacks++;
+  }
+  return stacks;
+}
+
+/** Best undamaged tool in cargo at or below cap. @param {Container} inv @param {string} kind @param {number} cap */
+function bestCargoTool(inv, kind, cap) {
+  let best = -1, tier = -1;
+  for (let i = KIT_SLOTS; i < Math.min(CARGO_END, inv.size); i++) {
+    const it = inv.getItem(i);
+    const info = toolInfo(it);
+    if (!info || info.kind !== kind || info.tier > cap || damageOf(it) > 0) continue;
+    if (info.tier > tier) {
+      tier = info.tier;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/** @param {Container} inv @param {number} slot @param {number} n */
+function takeFromSlot(inv, slot, n) {
+  const it = inv.getItem(slot);
+  if (!it || n <= 0) return undefined;
+  const m = Math.min(n, it.amount);
+  const part = it.clone();
+  part.amount = m;
+  if (it.amount > m) {
+    it.amount -= m;
+    inv.setItem(slot, it);
+  } else inv.setItem(slot, undefined);
+  return part;
+}
+
+/** @param {Entity} e @param {string} id @param {string} kind @param {string} text */
+function sayShort(e, id, kind, text) {
+  const told = getJSON(e, "crew:supplyTold", []);
+  const key = `${id}|${kind}`;
+  if (told.includes(key)) return;
+  told.push(key);
+  setJSON(e, "crew:supplyTold", told);
+  emit(e, "supply_short", { who: id, kind }, text);
+}
+/** @param {Entity} e @param {string} id @param {string} kind */
+function clearTold(e, id, kind) {
+  const key = `${id}|${kind}`;
+  const told = getJSON(e, "crew:supplyTold", []).filter((/** @type {string} */ k) => k !== key);
+  setJSON(e, "crew:supplyTold", told);
+}
+
+/** @param {Entity} e @param {string} id */
+function reportShort(e, id) {
+  const w = loadedWorkers().find((x) => x.id === id && x.isValid);
+  const n = w ? workerNeeds(w) : undefined;
+  if (!n) return;
+  const inv = invOf(e);
+  const held = (/** @type {(it: import("@minecraft/server").ItemStack) => boolean} */ pred) => !!inv && cargo(inv).some(({ item }) => pred(item));
+  if (n.torches > 0 && !held((it) => it.typeId === TORCH)) sayShort(e, id, "torches", `I don't have torches for ${n.name}.`);
+  if (n.food > 0 && !held((it) => isFood(it.typeId))) sayShort(e, id, "food", `I don't have food for ${n.name}.`);
+  if (n.tools > 0 && bestCargoTool(/** @type {Container} */ (inv), n.kind, n.cap) < 0) sayShort(e, id, "tool", `I don't have a ${n.kind} ${n.name} can take.`);
+}
+
+/**
+ * Puts this worker's share of the cargo into their inventory. Does not take anything they already hold.
+ * @param {Entity} e @param {Container} inv @param {Entity} worker
+ */
+function giveWorker(e, inv, worker) {
+  const winv = invOf(worker);
+  const need = workerNeeds(worker);
+  if (!winv || !need) return 0;
+  let stacks = 0;
+  if (need.torches > 0) {
+    const n = moveMatch(inv, winv, (it) => it.typeId === TORCH, need.torches);
+    if (n) {
+      stacks += n;
+      clearTold(e, worker.id, "torches");
+    }
+  }
+  if (need.food > 0) {
+    const n = moveMatch(inv, winv, (it) => isFood(it.typeId), need.food);
+    if (n) {
+      stacks += n;
+      clearTold(e, worker.id, "food");
+    }
+  }
+  let tools = need.tools;
+  while (tools > 0) {
+    const slot = bestCargoTool(inv, need.kind, need.cap);
+    if (slot < 0) break;
+    const it = takeFromSlot(inv, slot, 1);
+    if (!it) break;
+    const put = addToKit(winv, it);
+    if (!put.ok) {
+      toCargo(inv, it);
+      break;
+    }
+    if (put.spill) toCargo(inv, put.spill);
+    tools--;
+    stacks++;
+    clearTold(e, worker.id, "tool");
+  }
+  reportShort(e, worker.id);
+  return stacks;
+}
+
+/**
+ * Takes torches, food and undamaged allowed tools from one chest into cargo. `toolsOnly` skips torches and food.
+ * @param {Container} inv @param {Spot} sp @param {{torches: number, food: number, tools: {kind: string, cap: number, n: number}[]}} need @param {boolean} toolsOnly
+ */
+function pullNeeded(inv, sp, need, toolsOnly) {
+  const c = containerAt(sp.dim, sp);
+  if (!c || isHomeChest(sp)) return 0;
+  let stacks = 0;
+  if (!toolsOnly) {
+    for (let i = 0; i < c.size && cargo(inv).length < HAUL_SLOTS; i++) {
+      const it = c.getItem(i);
+      if (!it) continue;
+      let take = 0;
+      if (it.typeId === TORCH && need.torches > 0) take = Math.min(need.torches, it.amount);
+      else if (isFood(it.typeId) && need.food > 0) take = Math.min(need.food, it.amount);
+      if (take <= 0) continue;
+      const part = it.clone();
+      part.amount = take;
+      const left = toCargo(inv, part);
+      const moved = take - (left?.amount ?? 0);
+      if (!moved) continue;
+      if (it.amount - moved > 0) {
+        it.amount -= moved;
+        c.setItem(i, it);
+      } else c.setItem(i, undefined);
+      if (it.typeId === TORCH) need.torches -= moved;
+      else need.food -= moved;
+      stacks++;
+    }
+  }
+  const kinds = new Set(need.tools.filter((t) => t.n > 0).map((t) => t.kind));
+  while (kinds.size && cargo(inv).length < HAUL_SLOTS) {
+    let best = -1, bestTier = -1, bestKind = "";
+    for (let i = 0; i < c.size; i++) {
+      const it = c.getItem(i);
+      const info = toolInfo(it);
+      if (!info || damageOf(it) > 0 || !kinds.has(info.kind)) continue;
+      const row = need.tools.find((t) => t.kind === info.kind && t.n > 0 && info.tier <= t.cap);
+      if (!row || info.tier < bestTier) continue;
+      best = i;
+      bestTier = info.tier;
+      bestKind = info.kind;
+    }
+    if (best < 0) break;
+    const it = c.getItem(best);
+    if (!it) break;
+    const left = toCargo(inv, it);
+    if (left && left.amount === it.amount) break;
+    c.setItem(best, left);
+    const row = need.tools.find((t) => t.kind === bestKind && t.n > 0 && bestTier <= t.cap);
+    if (row) row.n--;
+    if (!need.tools.some((t) => t.kind === bestKind && t.n > 0)) kinds.delete(bestKind);
+    stacks++;
+  }
+  if (stacks) noteChestUse(sp.dim, sp);
+  return stacks;
+}
+
+/** Damaged tools of a kind the settlement uses, into cargo. @param {Entity} e @param {Container} inv @param {Spot} sp */
+function pullWorn(e, inv, sp) {
+  const c = containerAt(sp.dim, sp);
+  const kinds = usedKinds(e);
+  if (!c || isHomeChest(sp)) return 0;
+  let stacks = 0;
+  for (let i = 0; i < c.size && cargo(inv).length < HAUL_SLOTS; i++) {
+    const it = c.getItem(i);
+    const info = toolInfo(it);
+    if (!it || !info || !kinds.has(info.kind) || damageOf(it) <= 0) continue;
+    const left = toCargo(inv, it);
+    if (left && left.amount === it.amount) break;
+    c.setItem(i, left);
+    stacks++;
+  }
+  if (stacks) noteChestUse(sp.dim, sp);
+  return stacks;
+}
+
+/** Puts damaged tools from cargo into the Smith's chest. Returns stacks moved. @param {Container} inv @param {Spot} sp */
+function unloadWorn(inv, sp) {
+  const c = containerAt(sp.dim, sp);
+  if (!c) return 0;
+  let stacks = 0;
+  for (let i = KIT_SLOTS; i < Math.min(CARGO_END, inv.size); i++) {
+    const it = inv.getItem(i);
+    const info = toolInfo(it);
+    if (!it || !info || damageOf(it) <= 0) continue;
+    const left = c.addItem(it);
+    const moved = it.amount - (left?.amount ?? 0);
+    if (!moved) continue;
+    inv.setItem(i, left);
+    stacks++;
+  }
+  if (stacks) noteChestUse(sp.dim, sp);
+  return stacks;
+}
+
+/** @param {any} rt @param {string} phase */
+function setPhase(rt, phase) {
+  rt.st.phase = phase;
+  try { setJSON(rt.e, "crew:state", rt.st); } catch { /* entity gone */ }
+}
+
+/** @param {Entity} e @param {string} why @param {{id?: string, name?: string, console?: boolean} | undefined} [by] */
+export function supplyJob(e, why, by) {
+  const name = meta(e).name;
+  const s = settlementFor(e);
+  if (!s) return { ok: false, message: `${name} isn't in a settlement: Haulers serve a settlement's chests. Found one at a bell.` };
+  if (!s.depot) return { ok: false, message: `${s.name} has no depot yet. Mark one with the Survey Stake (tap the ground, Make a depot here).` };
+  if (s.depot.dim !== e.dimension.id) return { ok: false, message: `${s.name}'s depot is in another dimension from ${name}.` };
+  const job = {
+    type: "supply",
+    id: `${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`,
+    by: by ?? { name: "routine", console: true },
+    why: why || "now",
+    sid: s.id,
+  };
+  const n = lowWorkers(e).length;
+  return { ok: true, job, message: n ? `${name} is delivering supplies to ${n} worker${n === 1 ? "" : "s"}.` : `${name} will check. Nobody looks low on torches, food, or a spare tool.` };
+}
+
+/** @param {Entity} e @param {string} why */
+function makeSupplyJob(e, why) {
+  const r = supplyJob(e, why);
+  return r.ok ? r.job : undefined;
+}
+
+/** Pauses the round (startJob keeps it) and starts an urgent delivery. @param {any} rt @param {Ctx} ctx */
+function startSupplyFromRound(rt, ctx) {
+  rt.st.didUrgent = true;
+  rt.st.divert = false;
+  const job = makeSupplyJob(rt.e, "urgent");
+  if (!job) return false;
+  ctx.startJob(rt.e, job);
+  emit(rt.e, "supply_started", { why: "urgent" }, "someone is out of tools or torches, so I'm delivering before I finish the round.");
+  return true;
+}
+/** @param {Entity} e @param {any} st */
+function shouldDivert(e, st) {
+  return !stopping(e) && !st.didUrgent && urgentWorkers(e).length > 0;
+}
+
+/** @param {any} rt @param {Ctx} ctx @param {string} [rest] */
+function finishSupply(rt, ctx, rest) {
+  dropArea(rt);
+  rememberUrgent(rt.e);
+  ctx.stopJob(rt.e, undefined, true);
+  if (rest) ctx.startRest(rt.e, rest);
+}
+
+/** @param {any} rt @param {Ctx} ctx @param {Container} inv @param {string} next */
+function finishOrStore(rt, ctx, inv, next) {
+  if (cargo(inv).length) {
+    rt.st.afterStore = next;
+    setPhase(rt, "to_depot");
+    return;
+  }
+  if (next === "worn" && rt.st.worn?.length) {
+    setPhase(rt, "to_worn");
+    return;
+  }
+  if (next.startsWith("rest:")) finishSupply(rt, ctx, next.slice(5));
+  else finishSupply(rt, ctx);
+}
+
+/** @param {any} rt @param {Ctx} ctx */
+function afterStore(rt, ctx) {
+  const next = rt.st.afterStore || "done";
+  rt.st.afterStore = undefined;
+  if (next === "worn" && rt.st.worn?.length) {
+    setPhase(rt, "to_worn");
+    return;
+  }
+  if (String(next).startsWith("rest:")) finishSupply(rt, ctx, String(next).slice(5));
+  else finishSupply(rt, ctx);
+}
+
+/** @param {Container} inv */
+function cargoHasDelivery(inv) {
+  return cargo(inv).some(({ item }) => item.typeId === TORCH || isFood(item.typeId) || (toolInfo(item) && damageOf(item) === 0));
+}
+
+/** @param {any} rt @param {Ctx} ctx @param {Container} inv */
+function stepSupply(rt, ctx, inv) {
+  const { e, job, st } = rt;
+  const d = depotOf(rt);
+  if (!d || d.dim !== e.dimension.id) {
+    ctx.stopJob(e, "the depot is gone, so I stopped the delivery.", true);
+    return;
+  }
+  if (st.phase === "travel_in" || st.phase === "walking") st.phase = "area";
+  if (job.tickingArea) moveArea(rt);
+  const whyStop = stopping(e);
+  const storing = ["to_depot", "store", "to_chest", "storing", "fetch_chests", "wait_full"].includes(st.phase);
+  if (whyStop && !storing) {
+    finishOrStore(rt, ctx, inv, `rest:${whyStop}`);
+    return;
+  }
+  switch (st.phase) {
+    case "area": {
+      if (!job.tickingArea && !nearDepot(d, floorV(e.location)) && ctx.walkTo(rt, depotEntry(d), 1.8) !== "arrived") return;
+      if (job.tickingArea || takeArea(rt)) {
+        st.toldArea = false;
+        setPhase(rt, "plan");
+        return;
+      }
+      if (!st.toldArea) {
+        st.toldArea = true;
+        emit(e, "no_area", {}, "Waiting for a free work area (all the world's ticking areas are taken). I'll try again in a minute.");
+      }
+      st.retry = pace(RETRY_AREA);
+      setPhase(rt, "wait_area");
+      return;
+    }
+    case "wait_area":
+      e.setProperty("crew:anim", 0);
+      if (--st.retry <= 0) setPhase(rt, "area");
+      return;
+    case "plan": {
+      st.need = aggregateNeed(e);
+      st.stops = lowWorkers(e).map((n) => n.id);
+      st.sources = [
+        ...depotSpots(d).map((sp) => ({ ...sp, toolsOnly: false })),
+        ...otherStorage(e, d).map((sp) => ({ ...sp, toolsOnly: false })),
+        ...smithSpots(e).map((sp) => ({ ...sp, toolsOnly: true })),
+      ];
+      st.worn = wornSpots(e, d);
+      st.si = 0;
+      st.di = 0;
+      st.wi = 0;
+      if (!st.toldStart) {
+        st.toldStart = true;
+        const n = st.stops.length;
+        emit(e, "supply_started", { why: job.why, workers: n }, n ? `delivering supplies to ${n} worker${n === 1 ? "" : "s"}.` : (st.worn.length ? "taking worn tools to the Smith." : "nobody is low on torches, food, or a spare tool."));
+      }
+      if (needMet(st.need) && !cargoHasDelivery(inv)) st.sources = [];
+      if (!st.sources.length && !st.stops.length && !st.worn.length) {
+        finishOrStore(rt, ctx, inv, "done");
+        return;
+      }
+      setPhase(rt, st.sources.length ? "to_source" : (cargoHasDelivery(inv) && st.stops.length ? "to_worker" : (st.worn.length ? "to_worn" : "to_worker")));
+      if (st.phase === "to_worker" && !st.stops.length) finishOrStore(rt, ctx, inv, st.worn.length ? "worn" : "done");
+      return;
+    }
+    case "to_source": {
+      if (needMet(st.need) || cargo(inv).length >= HAUL_SLOTS || (st.si ?? 0) >= (st.sources ?? []).length) {
+        setPhase(rt, "to_worker");
+        return;
+      }
+      const sp = st.sources[st.si ?? 0];
+      if (ctx.walkTo(rt, sp, 2.6, true) !== "arrived") return;
+      const n = pullNeeded(inv, sp, st.need, !!sp.toolsOnly);
+      st.pause = loadTicks(n);
+      setPhase(rt, "loading_source");
+      return;
+    }
+    case "loading_source":
+      e.setProperty("crew:anim", 0);
+      if (--st.pause > 0) return;
+      st.si = (st.si ?? 0) + 1;
+      setPhase(rt, "to_source");
+      return;
+    case "to_worker": {
+      if ((st.di ?? 0) >= (st.stops ?? []).length || !cargoHasDelivery(inv)) {
+        for (const id of (st.stops ?? []).slice(st.di ?? 0)) reportShort(e, id);
+        st.di = (st.stops ?? []).length;
+        finishOrStore(rt, ctx, inv, st.worn?.length ? "worn" : "done");
+        return;
+      }
+      const id = st.stops[st.di ?? 0];
+      const w = loadedWorkers().find((x) => x.id === id && x.isValid);
+      if (!w || w.dimension.id !== e.dimension.id) {
+        reportShort(e, id);
+        st.di = (st.di ?? 0) + 1;
+        return;
+      }
+      if (ctx.walkTo(rt, floorV(w.location), 2.6, true) !== "arrived") return;
+      const n = giveWorker(e, inv, w);
+      st.pause = loadTicks(n);
+      setPhase(rt, "giving");
+      return;
+    }
+    case "giving":
+      e.setProperty("crew:anim", 0);
+      if (--st.pause > 0) return;
+      st.di = (st.di ?? 0) + 1;
+      setPhase(rt, "to_worker");
+      return;
+    case "to_worn": {
+      if ((st.wi ?? 0) >= (st.worn ?? []).length || cargo(inv).length >= HAUL_SLOTS) {
+        const smith = smithSpots(e);
+        if (!smith.length) {
+          if (cargo(inv).some(({ item }) => toolInfo(item) && damageOf(item) > 0)) sayShort(e, "smith", "chest", "There's no Smith's chest, so I kept the worn tools.");
+          finishOrStore(rt, ctx, inv, "done");
+          return;
+        }
+        st.smith = smith.slice().sort((a, b) => dist(a, e.location) - dist(b, e.location))[0];
+        setPhase(rt, "to_smith");
+        return;
+      }
+      const sp = st.worn[st.wi ?? 0];
+      if (ctx.walkTo(rt, sp, 2.6, true) !== "arrived") return;
+      const n = pullWorn(e, inv, sp);
+      st.pause = loadTicks(n);
+      setPhase(rt, "loading_worn");
+      return;
+    }
+    case "loading_worn":
+      e.setProperty("crew:anim", 0);
+      if (--st.pause > 0) return;
+      st.wi = (st.wi ?? 0) + 1;
+      setPhase(rt, "to_worn");
+      return;
+    case "to_smith": {
+      const sp = st.smith;
+      if (!sp) {
+        finishOrStore(rt, ctx, inv, "done");
+        return;
+      }
+      if (ctx.walkTo(rt, sp, 2.6, true) !== "arrived") return;
+      const n = unloadWorn(inv, sp);
+      st.pause = loadTicks(n);
+      setPhase(rt, "unloading");
+      return;
+    }
+    case "unloading":
+      e.setProperty("crew:anim", 0);
+      if (--st.pause > 0) return;
+      if (cargo(inv).some(({ item }) => toolInfo(item) && damageOf(item) > 0)) sayShort(e, "smith", "full", "The Smith's chest is full, so I kept the worn tools.");
+      finishOrStore(rt, ctx, inv, "done");
+      return;
+    case "to_depot":
+      if (ctx.walkTo(rt, depotEntry(d), 1.8) !== "arrived") return;
+      setPhase(rt, "store");
+      return;
+    case "store":
+    case "to_chest":
+    case "storing":
+    case "fetch_chests":
+    case "wait_full":
+      return storeStep(rt, ctx, inv, d, () => afterStore(rt, ctx));
+    default:
+      setPhase(rt, "area");
+  }
+}
+
 // ---------- status ----------
 /** Words for the status line and the roster. @param {Entity} e @param {any} job @param {any} st */
 export function haulStatus(e, job, st) {
   if (job.type === "tidy") return st?.phase === "to_depot" ? "Going back to the depot" : "Tidying the depot";
   if (job.type === "haul") return `Hauling from ${job.from.label} to ${job.to.label}`;
+  if (job.type === "supply") {
+    const n = (st?.stops ?? []).length;
+    const at = Math.min(n, (st?.di ?? 0) + (n ? 1 : 0));
+    if (st?.phase === "wait_area") return "Waiting for a free work area";
+    if (st?.phase === "to_worn" || st?.phase === "to_smith" || st?.phase === "loading_worn" || st?.phase === "unloading") return "Taking worn tools to the Smith";
+    return n ? `Delivering supplies (${at} of ${n})` : "Delivering supplies";
+  }
   if (st?.phase === "wait_area") return "Waiting for a free work area";
   if (st?.phase === "wait_full") return st.needChests ? "The depot is full: I need chests for the depot" : "The depot is full";
   if (st?.needChests) return "I need chests for the depot";
@@ -1335,7 +2100,7 @@ export function haulStatus(e, job, st) {
 
 /** What an idle Hauler says about itself. @param {Entity} e */
 export function haulerIdleStatus(e) {
-  if (e.getDynamicProperty("crew:haulOff")) return "Stopped: no rounds until Continue or Do a round now";
+  if (e.getDynamicProperty("crew:haulOff")) return "Stopped: no rounds until Continue, Do a round now, or Deliver supplies now";
   const s = settlementFor(e);
   if (!s) return "Not in a settlement, so no rounds";
   if (!s.depot) return "No depot yet: mark one with the Survey Stake";

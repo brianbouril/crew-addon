@@ -3,7 +3,7 @@
 import { world, tick, ItemStack, setTimeOfDay } from "@minecraft/server";
 import { CAP_DEFAULT, addStorage, foundSettlement, ledger, recordBell, saveDepotUnits, setDepot, settlementOf } from "./scripts/settlement.js";
 import { FORGE, SMELT, fuelOf, outputPos, fuelPos } from "./scripts/smith.js";
-import { buildFromBarrel, roleOf, spawnWorker } from "./scripts/workers.js";
+import { buildFromBarrel, dismissWorker, roleOf, spawnWorker } from "./scripts/workers.js";
 import { dispatch } from "./scripts/orders.js";
 import { getRegistry } from "./scripts/store.js";
 import { startEngine, stopJob } from "./scripts/runner.js";
@@ -263,7 +263,12 @@ function station(x, z, fuel, outItems = []) {
 }
 
 // ---- a miner takes the wooden pick, not the diamond ----
+// Carry, the Hauler from the stock check, is still loaded. With a Hauler in the settlement the
+// miner waits for a delivery (specs/hauler-supplies.md). This check is the no-Hauler walk.
 {
+  for (const ent of ow.getEntities({ type: "crew:worker" })) {
+    if (roleOf(ent) === "Hauler") dismissWorker(ent);
+  }
   for (const ent of ow.getEntities({ type: "crew:worker" })) {
     if (roleOf(ent) !== "Smith") continue;
     ent.setDynamicProperty("crew:smithOff", true);

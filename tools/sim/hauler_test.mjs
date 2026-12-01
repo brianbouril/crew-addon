@@ -73,6 +73,8 @@ check("Build: it's on the settlement's roster (counts toward the limit)", roster
   const min = build(brian, { x: 4987, y: 65, z: 5016 }, ["minecraft:bundle", "minecraft:leather_boots", "minecraft:stone_pickaxe"]).e;
   check("Build: with a shovel too it's a Digger as before", dig && roleOf(dig) === "Digger", dig && roleOf(dig));
   check("Build: with a pickaxe too it's a Miner as before", min && roleOf(min) === "Miner", min && roleOf(min));
+  if (dig) dismissWorker(dig);
+  if (min) dismissWorker(min);
 }
 {
   const { e } = spawnWorker(ow, { x: 4980.5, y: 65, z: 5030.5 }, { id: "p1", name: "Brian" }, "Spawned", [new ItemStack("minecraft:bundle"), new ItemStack("minecraft:leather_boots")]);
@@ -103,6 +105,12 @@ const dig3 = spawnWorker(ow, { x: 5021.5, y: 65, z: 4996.5 }, owner, "Dig3", [ne
 dig1.inv.setItem(6, new ItemStack("minecraft:torch", 16));
 dig1.inv.setItem(10, new ItemStack("minecraft:dirt", 30));
 min1.inv.setItem(10, new ItemStack("minecraft:raw_iron", 4));
+// stocked, so the supply trips in hauler-supplies do not move these workers' goods during a collection test
+for (const [w, spare] of [[dig1, "minecraft:stone_shovel"], [min1, "minecraft:stone_pickaxe"], [dig2, "minecraft:stone_shovel"], [dig3, "minecraft:stone_shovel"]]) {
+  w.inv.setItem(2, new ItemStack(spare));
+  w.inv.setItem(6, new ItemStack("minecraft:torch", 64));
+  w.inv.setItem(7, new ItemStack("minecraft:bread", 8));
+}
 const drop = (e, p, label) => setJSON(e, "crew:lastDeposit", { ...p, dim: "minecraft:overworld", label });
 drop(dig1, P1, "Dig1's chest");
 drop(min1, P2, "Min1's chest");

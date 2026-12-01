@@ -303,6 +303,8 @@ export function registerCommands(reg) {
     (by, worker, from, to, items) => order(by, { worker, job: "haul", params: { from: placeArg(from), to: placeArg(to), items } }));
   cmd(reg, { name: "crew:round", description: "Hauler: do a round now (collect from its pickup chests and sort it all into the depot).", permissionLevel: ANY, mandatoryParameters: [{ name: "worker", type: T.String }] },
     (by, worker) => order(by, { worker, job: "haul_now", params: {} }));
+  cmd(reg, { name: "crew:supply", description: "Hauler: deliver torches, food and a spare tool to workers who are running low.", permissionLevel: ANY, mandatoryParameters: [{ name: "worker", type: T.String }] },
+    (by, worker) => order(by, { worker, job: "supply", params: {} }));
 
   cmd(reg, { name: "crew:allow", description: "Let another player give orders to your worker.", permissionLevel: ANY,
     mandatoryParameters: [{ name: "worker", type: T.String }, { name: "player", type: T.PlayerSelector }] },
