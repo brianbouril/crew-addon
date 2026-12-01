@@ -138,15 +138,17 @@ export function ticksFor(tool, inv, testFast, blockId) {
  * Wears the tool by one use. Unbreaking is applied deterministically: level N takes damage on
  * every (N+1)th use. Returns "broke" when the tool is used up (it's removed from the kit).
  * @param {Container} inv @param {KitEntry} tool @param {Record<string, number>} uses  per-slot counters, saved with the job
+ * @param {number} [stride]  Master wears every 2nd hit that Unbreaking would have allowed. Default 1.
  * @returns {"ok" | "low" | "broke"}
  */
-export function wear(inv, tool, uses) {
+export function wear(inv, tool, uses, stride = 1) {
   const item = inv.getItem(tool.slot);
   const d = item?.getComponent("minecraft:durability");
   if (!item || !d) return "ok";
   const k = String(tool.slot);
   uses[k] = (uses[k] ?? 0) + 1;
-  if (uses[k] % (enchantLevel(item, "unbreaking") + 1) !== 0) return "ok";
+  const every = (enchantLevel(item, "unbreaking") + 1) * Math.max(1, stride);
+  if (uses[k] % every !== 0) return "ok";
   const dmg = d.damage + 1;
   if (dmg >= d.maxDurability) {
     inv.setItem(tool.slot, undefined);

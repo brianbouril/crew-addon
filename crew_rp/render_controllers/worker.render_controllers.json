@@ -15,7 +15,22 @@
         { "hat": "query.property('crew:role') != 4" },
         { "cap": "query.property('crew:role') == 4" },
         { "pack": "query.property('crew:role') == 4 && !query.property('crew:loaded')" },
-        { "pack_full": "query.property('crew:role') == 4 && query.property('crew:loaded')" }
+        { "pack_full": "query.property('crew:role') == 4 && query.property('crew:loaded')" },
+        { "rankBadge": false }
+      ]
+    },
+    "controller.render.crew_rank_badge": {
+      "arrays": {
+        "textures": {
+          "Array.ranks": ["Texture.rank_novice", "Texture.rank_apprentice", "Texture.rank_journeyman", "Texture.rank_expert", "Texture.rank_master"]
+        }
+      },
+      "geometry": "Geometry.default",
+      "materials": [{ "*": "Material.default" }],
+      "textures": ["Array.ranks[query.property('crew:rank')]"],
+      "part_visibility": [
+        { "*": false },
+        { "rankBadge": true }
       ]
     }
   }

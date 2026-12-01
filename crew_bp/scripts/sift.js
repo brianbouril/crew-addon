@@ -7,6 +7,7 @@ import { EXHAUSTED, energy, isNight, setEnergy } from "./life.js";
 import { isResting, startRest } from "./runner.js";
 import { center, fmt, getJSON, setJSON, tell } from "./util.js";
 import { loadedWorkers, roleOf } from "./workers.js";
+import { bindSieve, noteWork } from "./character.js";
 
 export const SIEVE = "crew:sieve";
 /** Balance: automatic sifts, one per second. Hand use does not wait. */
@@ -359,7 +360,10 @@ export function tickSieves() {
     const powered = typeof power === "number" && power > 0;
     if (!worker && !powered) continue;
     if (!siftAuto(dim, pos)) continue;
-    if (worker) setEnergy(worker, energy(worker) - SIFT_DRAIN);
+    if (worker) {
+      setEnergy(worker, energy(worker) - SIFT_DRAIN);
+      noteWork(worker, "sifted", 1);
+    }
   }
   if (!drop.length) return;
   const latest = readMap();
@@ -423,3 +427,5 @@ export function startSifter() {
     });
   });
 }
+
+bindSieve({ pause: pauseSieve, resume: resumeSieve });

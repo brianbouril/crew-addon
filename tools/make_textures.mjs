@@ -302,7 +302,38 @@ function sieveIcon(path) {
   png(path, 32, 32, px);
 }
 
+// Rank badge: its own 64x64 texture, drawn only in the rankBadge cube's UV (4x4x1 at 48,56).
+// A #000000 outline sits on this badge, not on the role skins. Novice through Master.
+function rankBadge(path, fill, mark) {
+  const { px, set } = canvas(64, 64);
+  const BLACK = [0, 0, 0, 255];
+  const paint = (x, y, w, h, c) => { for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) set(x + xx, y + yy, c); };
+  // Unfolding of a 4x4x1 cube at uv (48, 56): depth 1, width 4, height 4.
+  paint(49, 56, 4, 1, fill);
+  paint(53, 56, 4, 1, fill);
+  paint(48, 57, 1, 4, fill);
+  paint(49, 57, 4, 4, fill);
+  paint(53, 57, 1, 4, fill);
+  paint(54, 57, 4, 4, fill);
+  for (let i = 0; i < 4; i++) {
+    set(49 + i, 57, BLACK);
+    set(49 + i, 60, BLACK);
+    set(49, 57 + i, BLACK);
+    set(52, 57 + i, BLACK);
+  }
+  mark(set, BLACK, fill);
+  png(path, 64, 64, px);
+}
+const RANK_ART = {
+  novice: { fill: [196, 196, 196, 255], mark: () => {} },
+  apprentice: { fill: [255, 120, 20, 255], mark: (set, black) => set(50, 58, black) },
+  journeyman: { fill: [72, 122, 62, 255], mark: (set, black) => { set(50, 58, black); set(51, 59, black); } },
+  expert: { fill: [52, 92, 170, 255], mark: (set, black) => { set(50, 58, black); set(51, 58, black); set(50, 59, black); set(51, 59, black); } },
+  master: { fill: [245, 196, 20, 255], mark: (set, black) => { set(50, 58, black); set(51, 59, black); } },
+};
+
 for (const [name, r] of Object.entries(ROLES)) worker(join(ROOT, `crew_rp/textures/entity/worker_${name}.png`), r);
+for (const [name, art] of Object.entries(RANK_ART)) rankBadge(join(ROOT, `crew_rp/textures/entity/rank_${name}.png`), art.fill, art.mark);
 stake(join(ROOT, "crew_rp/textures/items/crew_survey_stake.png"));
 sieveIcon(join(ROOT, "crew_rp/textures/items/crew_sieve.png"));
 sieveIcon(join(ROOT, "crew_rp/textures/blocks/crew_sieve.png"));

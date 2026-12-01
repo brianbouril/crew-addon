@@ -69,6 +69,16 @@ server, which runs as SYSTEM: `C:\Windows\System32\config\systemprofile\AppData\
       forge and an anvil. The worker limit is 8 again after `/crew:dev off` (unless you set another
       number). No new script errors over a 30 minute run. Brian: is the chest-on-top / chest-under
       setup obvious, and does a short run of iron tools feel fair?
+**Worker character (built with this branch, mock-tested; staging first)**
+- [ ] A new worker's menu says Novice, shows a favourite and a habit, and the chest has a small badge. Reroll personality changes the favourite. Renaming the worker does not.
+- [ ] Dig, haul, or sift enough to see the rank change (Apprentice is 500). A Master Miner still does not dig ore that is behind a solid block. A Master's tool lasts longer than a Novice's on the same work. A Master Hauler carries more than 18 stacks and still has room for its own food and chests.
+- [ ] Stand next to a worker: a short hello, and only if you are close. Walk away and it does not keep chatting. A lava scare or a diamond still sends you the usual message wherever you are.
+- [ ] Around noon (time 6000 to 7000) a digger far from home pauses, eats if it has food, and then picks the job up. A Hauler at that hour still does its midday round. A Sifter rests at the sieve. A powered sieve keeps sifting.
+- [ ] Before night (time 10000 to 11000) workers near the bell walk to it, talk briefly to each other (you hear it only if you are standing there), then head home and are in bed by dusk (12000) when the walk is short. A worker whose job is too far away keeps working through that hour, then heads home at 11000 without the detour.
+- [ ] An idle worker with a home wanders near the bed, not out at the last place it worked. Walk within a few blocks of a working worker: it glances and pauses for a moment, then carries on.
+- [ ] The menu shows up to 14 days of journal. After you have been away, opening the worker shows a "while you were away" line. Logging in does not put that recap in chat.
+- [ ] Give an order at night: the worker stays up until the order is done.
+- [ ] With dev mode on, "Set the nearest worker to Master" and "Give the nearest worker a sample journal" work on the closest worker within 8 blocks.
 
 **Sifter (built with this branch, mock-tested; staging first)**
 - [ ] 14. Craft a sieve (eight iron bars around a stick). The icon has a black outline. Place it

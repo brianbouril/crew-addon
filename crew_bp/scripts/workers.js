@@ -1,6 +1,7 @@
 // Finding workers, who may command them, spawning them, and reporting what they do.
 import { world, system, ItemStack } from "@minecraft/server";
 import { DIMS, getJSON, setJSON, onlinePlayer, tell, fmt } from "./util.js";
+import { syncBadge } from "./character.js";
 import { getRegistry, saveRegistry, freeName } from "./store.js";
 import { KIT_SLOTS, ROLE_LIST, addToKit, defaultRole, isGear, isHaulerBuild, kit, stash, toolInfo } from "./tools.js";
 import { setHome } from "./life.js";
@@ -242,6 +243,7 @@ export function syncRole(e) {
   } catch {
     /* entity gone */
   }
+  syncBadge(e);
 }
 
 /** Name tag: the name, with role and best tool underneath. @param {import("@minecraft/server").Entity} e */

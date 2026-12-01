@@ -23,6 +23,7 @@ import { openGuide } from "./guide.js";
 import { SIEVE, linkedSieve, pausedSieve, sieveStatusLine } from "./sift.js";
 import { FORGE, smithStatusLine } from "./smith.js";
 import { DEFAULTS, MAX_SIDE, MAX_TRUNK_WIDTH } from "./catalog.js";
+import { profileText, rerollTraits } from "./character.js";
 
 /**
  * @typedef {import("@minecraft/server").Player} Player
@@ -64,7 +65,7 @@ export async function openMenu(p, e) {
   const m = meta(e);
   const can = canCommand(by, m), manage = canManage(by, m);
   const hauler = roleOf(e) === "Hauler";
-  const body = `${roleOf(e)}${ROLE_JOBS[roleOf(e)] ?? ""}. Owner: ${m.ownerName}.\n${statusText(e)}${sieveStatusLine(e)}${smithStatusLine(e)}${carriedLine(e)}${hauler ? `\n${depotText(e)}` : ""}`;
+  const body = `${profileText(e)}\n${roleOf(e)}${ROLE_JOBS[roleOf(e)] ?? ""}. Owner: ${m.ownerName}.\n${statusText(e)}${sieveStatusLine(e)}${smithStatusLine(e)}${carriedLine(e)}${hauler ? `\n${depotText(e)}` : ""}`;
   if (!can) return menu(p, m.name, `${body}\n\nOnly ${m.ownerName} and the players they allow can give ${m.name} orders.`, [["How workers work", () => openGuide(p)], ["Close", () => {}]]);
   /** @type {[string, () => any][]} */
   const b = [];
@@ -113,6 +114,11 @@ export async function openMenu(p, e) {
   b.push([getHome(e) ? "Home" : "Home: set one", () => homeMenu(p, by, e)]);
   if (!hauler) b.push(["Tools", () => toolsMenu(p, by, e)]);
   if (manage) {
+    b.push(["Reroll personality", () => {
+      const next = rerollTraits(e);
+      tell(p, `${m.name} now likes ${next.favourite}, and ${next.quirk}.`);
+      return openMenu(p, e);
+    }]);
     // a Hauler's role comes from its build (a bundle and leather boots), not a tool
     if (!hauler) b.push([`Role: ${roleOf(e)}`, () => roleForm(p, e)]);
     b.push(["Name", () => nameForm(p, e)]);

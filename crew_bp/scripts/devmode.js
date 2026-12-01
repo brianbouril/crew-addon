@@ -9,8 +9,9 @@ import { STAKE, giveStake } from "./marker.js";
 import { getCap } from "./settlement.js";
 import { FORGE } from "./smith.js";
 import { ROLE_LIST } from "./tools.js";
-import { tell } from "./util.js";
-import { later, roleOf, setRole, spawnWorker } from "./workers.js";
+import { dist, tell } from "./util.js";
+import { later, loadedWorkers, roleOf, setRole, spawnWorker, updateTag } from "./workers.js";
+import { sampleJournal, setRank } from "./character.js";
 
 /** @typedef {import("@minecraft/server").Player} Player */
 /** @typedef {import("@minecraft/server").Container} Container */
@@ -348,6 +349,37 @@ export function skipTime(when) {
   return { ok: true, time: world.getTimeOfDay(), message: `Dev mode: skipped to ${night ? "night" : "morning"} (${t}). ${note} Turning dev mode off does not rewind the clock.` };
 }
 
+/** The closest loaded worker within 8 blocks. @param {Player} player */
+function nearestDevWorker(player) {
+  let best;
+  let bestD = 8;
+  for (const e of loadedWorkers()) {
+    if (!e.isValid || e.dimension?.id !== player.dimension?.id) continue;
+    const d = dist(e.location, player.location);
+    if (d < bestD) {
+      best = e;
+      bestD = d;
+    }
+  }
+  return best;
+}
+/** @param {Player} player @param {string} rank */
+function devRank(player, rank) {
+  if (!devModeOn()) return OFF;
+  const e = nearestDevWorker(player);
+  if (!e) return "Dev mode: stand within 8 blocks of a worker first.";
+  const r = setRank(e, rank);
+  updateTag(e);
+  return r.message;
+}
+/** @param {Player} player */
+function devJournal(player) {
+  if (!devModeOn()) return OFF;
+  const e = nearestDevWorker(player);
+  if (!e) return "Dev mode: stand within 8 blocks of a worker first.";
+  return sampleJournal(e).message;
+}
+
 /** @param {Player} player */
 export async function openDevMenu(player) {
   if (!isOperator(player)) {
@@ -369,6 +401,8 @@ export async function openDevMenu(player) {
     }],
     ["Skip to morning", () => tell(player, skipTime("morning").message)],
     ["Skip to night", () => tell(player, skipTime("night").message)],
+    ["Set the nearest worker to Master", () => tell(player, devRank(player, "Master"))],
+    ["Give the nearest worker a sample journal", () => tell(player, devJournal(player))],
     ["Turn dev mode off", () => tell(player, setDevMode({ name: player.name, isOp: true }, false).message)],
   ];
   const f = new ActionFormData().title("Dev mode").body([
