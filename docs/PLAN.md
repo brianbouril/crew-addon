@@ -92,6 +92,7 @@ anything moves.
 | `status` | none | Job, progress %, phase, blocks it left, items carried, tools and uses left | v0.2 |
 | `collect_skipped` | `job` (default: last) | Goes back for blocks a job left because no tool could harvest them, once it has a better tool | Planned |
 | `haul` | `from`, `to` (places), `items` (optional filter) | Moves chest contents between named places, e.g. to "blue base" | Planned |
+| `follow` | `player` (optional; defaults to whoever gave the order), `end` | A Hauler follows that player a few blocks behind and carries what they hand it. Built on `feat/hauler-follow`, pending playtest | Pending review |
 | `scout` | `area`, `report` = structures / ores | Walks a box and reports finds without digging | Planned |
 
 ### Branch mine layout
@@ -446,8 +447,8 @@ Spec: `specs/hauler.md` (ready Nov 18).
   area is loaded again, work out what it would have done while away and apply it at once
   (deterministic). For Miners, a future hunter or scout, and players who leave the settlement for
   a while. Size it after the week 3 load test.
-- **Hauler follows you (Brian, Nov 16):** a Hauler can be told to follow a player like a tamed wolf,
-  carrying what they hand it.
+- **Hauler follows you (Brian, Nov 16; spec `specs/hauler-follow.md`, branch `feat/hauler-follow`, pending playtest):** a Hauler can be told to follow a player like a tamed wolf,
+  carrying what they hand it. The branch implements proposed defaults (distance, catch-up on foot, cargo kept at the end, rounds wait, sleep at dusk and follow again in the morning, one helper). Those choices are still open questions for Brian.
 - **Smith and the depot as central store (Brian, Nov 16):** the Hauler's depot holds the
   settlement's raw materials; a Smith takes what it needs from the depot to make tools and weapons,
   and keeps what it makes in its own storage chest (both count in the settlement's storage totals).
