@@ -32,9 +32,12 @@ The four skins share one face, nose, and hair drawing. Miner and Woodcutter shar
 | `crew_rp/textures/entity/worker_woodcutter.png` | 64×64 | same |
 | `crew_rp/textures/entity/worker_farmer.png` | 64×64 | same |
 | `crew_rp/pack_icon.png` and `crew_bp/pack_icon.png` | 64×64, byte-identical | `icon()` builds a 64×64 canvas and writes both paths |
-| `crew_rp/textures/items/crew_survey_stake.png` | 16×16 | `stake()` builds a 16×16 canvas |
+| `crew_rp/textures/items/crew_survey_stake.png` | 32×32 | `stake()` doubles the old 16×16 art, then a 1px `#000000` outline (pull request #15) |
+| `crew_rp/textures/items/crew_sieve.png` and `textures/blocks/crew_sieve.png` | 32×32 | `sieveIcon()`, `BLACK` `[0, 0, 0, 255]` |
+| `crew_rp/textures/items/crew_forge.png` and `textures/blocks/crew_forge.png` | 32×32 | `forgeIcon()`, same black outline |
+| `crew_rp/textures/entity/worker_smith.png` | 64×64 | `worker()` for the `smith` role. No `#000000` outline on the skin |
 
-Entity skins and pack icons in this pack are 64×64. The shipped Survey Stake item texture is still 16×16. Brian, 2026-11-27 (art-director): redraw that icon at 32×32 with a `#000000` outline. `crew_rp/textures/items/crew_survey_stake.png` and `stake()` in `tools/make_textures.mjs` stay 16×16 until a worker pull request changes them. This knowledge file does not edit those files.
+Entity skins and pack icons in this pack are 64×64. The shipped Survey Stake item texture is 32×32 with a `#000000` outline (`stake()` in `tools/make_textures.mjs`, pull request #15). The sieve and forge item and block icons are 32×32 with that same outline. The Smith skin is 64×64 and is not drawn with that outline. This knowledge file does not edit the PNGs or the generator.
 
 A hand edit of a PNG will not match the next run of `make_textures.mjs`. An optional script argument writes 8× preview PNGs. Those previews are not in the packs.
 
@@ -94,7 +97,7 @@ Pack icon (`icon()`), confirmed in both icon PNGs: background `#282e3c` `[40, 46
 
 Spawn egg on the client entity: `"base_color": "#ff7814"` (stake flag and icon stripe), `"overlay_color": "#f5c414"` (Miner hat and icon hat).
 
-Day-0 pixel reads found no `#000000` pixel and no `#00ff00`, `#ff00ff`, or `#00ffff` pixel in the six PNGs. The generator does not write those values. Brian, 2026-11-27, rejected `#00FF00` hats and asked for a `#000000` outline on the future 32×32 Survey Stake icon. The shipped PNGs do not have that outline yet.
+Day-0 pixel reads found no `#000000` pixel and no `#00ff00` pixel in the six PNGs that existed then. Brian, 2026-11-27, rejected `#00FF00` hats. The Survey Stake, sieve, and forge icons now use a `#000000` outline. Role skins, including the Smith, are still drawn without that outline.
 
 The sample palette in `docs/grok/POC-KNOWLEDGE-FACTORY-v5.md` (`#3B322C`, `#6E5D4F`, `#A89984`, `#D4A359`, a 4-shade cap, a 12-word blurb cap) is a blank example in that charter. Those hexes are not in `make_textures.mjs` or in these PNGs.
 
@@ -135,7 +138,7 @@ Item and entity names in lang are title case. Interact lines are sentence case. 
 ## Open questions
 
 1. Nose, brow, eye, jeans-shade, and boot colors are in the generator. Day 0 did not confirm each of them in the most common PNG pixels. They are painted; they are small.
-2. The shipped PNGs still have no `#000000` pixel. The 32×32 Survey Stake outline is the target above. It is not in the generator yet.
+2. The Survey Stake, sieve, and forge icons use a `#000000` outline. Role skins do not. The day-0 read that found no black pixel was before those icons.
 3. Decision 12 says the worker is about 1.75 blocks tall and needs 2 blocks of headroom. The collision box height is `1.8`. The client entity scale is `0.8`. The files do not say which number is the intended on-screen height.
 4. `knowledge/assets/examples/` has no annotated Do/Don't PNGs. The pictures to compare against are the files under `crew_rp/textures/`.
 5. There is no lore file beyond the lang strings and the guide pages. The guide does not give the workers a backstory.

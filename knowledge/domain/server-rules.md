@@ -41,7 +41,8 @@ Settlement facts taken from `settlement.js` and `specs/settlement-layer.md` (Bri
 
 - A settlement is founded at a vanilla bell the player placed (`minecraft:bell`). There is no new bell item.
 - The player-facing group name is "settlement". The `crew:` prefix and `/crew:` commands stay.
-- `crew:cap` defaults to 6. An operator changes it in the settlement menu or with `/crew:cap`. The command is registered in `commands.js`.
+- `crew:cap` defaults to 8 (`CAP_DEFAULT` in `settlement.js` at `480a020`). An operator changes it in the settlement menu or with `/crew:cap`. The command is registered in `commands.js`.
+- Role order on that commit is Miner, Digger, Woodcutter, Farmer, Hauler, Sifter, Smith (`ROLE_LIST`). An anvil hires a Smith. A sieve hires a Sifter. A bundle and leather boots hire a Hauler. The first tool still hires Miner, Digger, Woodcutter, or Farmer.
 
 ## Open questions
 
