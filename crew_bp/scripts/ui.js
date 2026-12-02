@@ -10,11 +10,11 @@ import { depthLabel, getPlan, giveStake, hasStake, planOrder, planText, updatePl
 import { countItem, isResting, isWorking, pausedJob, statusText, stopJob, wakeUp } from "./runner.js";
 import { canUsePlace, getPlaces } from "./store.js";
 import { KIT_SLOTS, TOOL_ROLES, addToKit, kit, setToolPref, stash, toolInfo, toolPref } from "./tools.js";
-import { CHEST, depotText, keyOf, keepsItem, pickupSpots, removePickup, takeChests } from "./hauler.js";
+import { CHEST, acceptCargo, depotText, isCarried, keyOf, pickupSpots, removePickup, takeChests } from "./hauler.js";
 import { TORCH } from "./blocks.js";
 import { TORCH_EVERY } from "./plans.js";
 import { fmt, getJSON, setJSON, tell } from "./util.js";
-import { bedNear, bedSafety, energy, energyWord, getHome, isSupply, sameBed } from "./life.js";
+import { bedNear, bedSafety, energy, energyWord, getHome, sameBed } from "./life.js";
 import { canCommand, canManage, dismissWorker, loadedWorkers, meta, renameWorker, roleOf, setRole, updateTag } from "./workers.js";
 import { forgetMissing, itemName, ledger, whereIs } from "./settlement.js";
 import { addMember, bellRefusal, bellTap, foundSettlement, getCap, getSeen, makeFounder, moveBell, packBell, queueOrder, removeMember, renameSettlement, rosterLine, rosterOf, setCap, settlementOf } from "./settlement.js";
@@ -23,7 +23,7 @@ import { openGuide } from "./guide.js";
 import { SIEVE, linkedSieve, pausedSieve, sieveStatusLine } from "./sift.js";
 import { FORGE, smithStatusLine } from "./smith.js";
 import { DEFAULTS, MAX_SIDE, MAX_TRUNK_WIDTH } from "./catalog.js";
-import { profileText, rerollTraits } from "./character.js";
+import { cargoLimit, profileText, rerollTraits } from "./character.js";
 import { helperChoices, isShareable, joinable, onDismiss, teamByWorker } from "./team.js";
 
 /**
@@ -84,6 +84,8 @@ export async function openMenu(p, e) {
     b.push(["Continue its rounds", () => say(p, dispatch(by, { worker: m.name, job: "resume", params: {} }))]);
   }
   if (hauler) {
+    if (jobType === "follow") b.push(["Stop following", () => say(p, dispatch(by, { worker: m.name, job: "follow", params: { end: true } }))]);
+    else b.push(["Follow me", () => say(p, dispatch(by, { worker: m.name, job: "follow", params: {} }))]);
     b.push(["Do a round now", () => say(p, dispatch(by, { worker: m.name, job: "haul_now", params: {} }))]);
     b.push(["Deliver supplies now", () => say(p, dispatch(by, { worker: m.name, job: "supply", params: {} }))]);
     b.push(["Pickup points", () => pickupMenu(p, by, e)]);
@@ -212,7 +214,7 @@ function carried(e) {
   if (!inv) return out;
   for (let i = 0; i < inv.size; i++) {
     const item = inv.getItem(i);
-    if (!item || keepsItem(e, i, item) || isSupply(item.typeId)) continue;
+    if (!isCarried(e, i, item)) continue;
     out.push({ slot: i, item });
   }
   return out;
@@ -296,6 +298,27 @@ function stopMenu(p, by, e) {
     }],
     ["Cancel", () => {}],
   ]);
+}
+
+/**
+ * Hands the stack in the player's hand to a Hauler's cargo. Chests stay on the depot-supply tap.
+ * @param {Player} p @param {Entity} e
+ */
+export function giveHeldCargo(p, e) {
+  if (!e.isValid) return false;
+  const m = meta(e);
+  if (!canCommand(whoIs(p), m)) { tell(p, `§cOnly ${m.ownerName} and the players they allow can give ${m.name} things.`); return false; }
+  if (roleOf(e) !== "Hauler") { tell(p, `§c${m.name} isn't a Hauler.`); return false; }
+  const pinv = /** @type {import("@minecraft/server").Container} */ (p.getComponent("minecraft:inventory")?.container);
+  const slot = p.selectedSlotIndex ?? 0;
+  const cur = pinv?.getItem(slot);
+  if (!cur || cur.typeId === CHEST) { tell(p, "§cHold what you want them to carry."); return false; }
+  const left = acceptCargo(e, cur);
+  pinv.setItem(slot, left);
+  const took = cur.amount - (left?.amount ?? 0);
+  if (!took) { tell(p, `§c${m.name} can't carry any more (${cargoLimit(e)} stacks).`); return false; }
+  tell(p, `${m.name} took ${took}.`);
+  return true;
 }
 
 /**

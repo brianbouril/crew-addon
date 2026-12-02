@@ -253,13 +253,15 @@ Workers belong to the settlement (on paper, to its founder), so someone who leav
 
 **Supplies.** On those same three rounds it also tops up workers who are running low: under 16 torches, under 2 food, or no spare tool. It puts torches (up to 64), food (up to 8) and one spare tool straight into that worker's inventory at the job. Torches, food and spare tools come from the depot, or from other settlement storage if the depot is out. A new tool comes from the chest under the Smith's forge. A worn tool in a drop-off goes back to the Smith. If someone is out of tools or out of torches, it makes an extra trip after it finishes the chest it is at. It never takes a worker's kit, and it never takes from a home chest.
 
+**Follow me.** It walks behind you, a few blocks back, like a tamed wolf. Tap it while holding something (not chests) and that stack goes in its cargo. Chests you hand it are still for the depot. When its cargo is full it says so and takes nothing. **Stop following** keeps what you handed it. Take it back, or Drop off, or let the next round put it in the depot. While it follows, it does not do rounds or supply trips. At dusk it goes to bed and follows you again in the morning. Tell it to follow at night and it stays up. A second Hauler can join. A third cannot.
+
 **In the depot** it sets up chests in rows with walkways and sorts as it stores: one kind of item per chest, grouped (stone and dirt, ores and metals, wood, food, other). Between rounds it tidies: it merges half stacks and moves strays (never shulker boxes, named items or tools).
 
 **Chests:** it takes them from your settlement's storage chests, or tap it holding chests. It never crafts them. With none it says **I need chests for the depot**. When every chest is full it keeps what it carries, waits at the depot and says **The depot is full** once, then carries on when there's room.
 
-Its menu: **Do a round now**, **Deliver supplies now**, Come here, Stop, Continue, Drop off (at the depot), Go home, and its **Pickup points**. Stop means no rounds and no supply trips until Continue, Do a round now, or Deliver supplies now. It sleeps at night and tires from walking (more when loaded); carrying at dusk, it delivers first.
+Its menu: **Follow me**, **Stop following**, **Do a round now**, **Deliver supplies now**, Come here, Stop, Continue, Drop off (at the depot), Go home, and its **Pickup points**. Stop following waits a minute, then it goes back to its rounds. Stop means no rounds and no supply trips until Continue, Do a round now, or Deliver supplies now. It sleeps at night and tires from walking (more when loaded); carrying at dusk, it delivers first. Following at dusk, it sleeps and picks you up again in the morning.
 
-**/crew:haul <worker> <from> <to> [items]** moves things from one chest to another (places by name or as "x y z"; items comma separated). **/crew:round <worker>** does a round now. **/crew:supply <worker>** delivers supplies now.
+**/crew:haul <worker> <from> <to> [items]** moves things from one chest to another (places by name or as "x y z"; items comma separated). **/crew:round <worker>** does a round now. **/crew:supply <worker>** delivers supplies now. **/crew:follow <worker> [player]** follows you, or that player. **/crew:follow <worker> stop** stops following.
 
 ## Stop and continue
 
@@ -337,6 +339,7 @@ While it is on, the worker limit is lifted for the world. Skip to morning or nig
 - **/crew:flatten**, **/crew:fill**, **/crew:clearsite**, **/crew:trench**, **/crew:moat**, **/crew:terrace**: a Digger shapes that ground. **/crew:path** lays a path (two corners, or the one you staked)
 - **/crew:round <worker>**: a Hauler does a round now
 - **/crew:supply <worker>**: a Hauler delivers torches, food and a spare tool
+- **/crew:follow <worker> [player]**: a Hauler follows you, or that player. Say stop to end it
 - **/crew:haul <worker> <from> <to> [items]**: a Hauler moves things from one chest to another
 - **/crew:sift <worker>**: set a Sifter working at the sieve you are looking at
 - **/crew:allow <worker> <player>**: let a friend give orders
