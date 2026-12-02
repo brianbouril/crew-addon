@@ -181,3 +181,17 @@ Day clock in `life.js`, from the 2026-11-28 villager day: midday break `6000`–
 
 1. No document says which `format_version` a brand-new file type should use. Day 0's rule is "copy the nearest existing file".
 2. Whether BP and RP `en_US.lang` are both required, or only the RP string is shown for `interact_text`, is not stated. Both files exist and have been kept almost identical, so new strings go in both.
+
+## Shared jobs
+
+Checked against `main` at `98c4ee0`. `crew_bp/scripts/team.js` forms the team and saves it. Do not rename these keys.
+
+| Key | Stored as | What the file says |
+| --- | --- | --- |
+| `crew:teams` | JSON on the world | Map of team id to one team, while `JSON.stringify` of that map is under 24000 characters. At 24000 characters or more, the value is `{ split: true, ids }` and each team moves to its own property. |
+| `crew:team:<id>` | JSON on the world | One team, used only while `crew:teams` is split. Cleared when the map fits in `crew:teams` again, and when that team is dropped. |
+| `crew:teamAreas` | JSON array on the world | Ticking-area names `scrub` still knows about. |
+
+`TEAM_MAX` is 2 (the lead and one helper). `SHAREABLE` is `quarry`, `flatten`, `fill`, `clear_site`, `trench`, `moat`, `terrace`, `path`, `forest`, `field`, and `prospect`. A helper must be able to take the lead's job (`roleTakes`). Catalog jobs `join` and `leave` have no `roles` list. The slash commands are `crew:join` and `crew:leave`.
+
+`ensureTeam` saves `id`, `type`, `members` (`id`, `name`, `lead`, `jobId`), `claims`, `done`, `passed`, `loose`, `veins`, `spoil`, quota fields, `pct`, `paused`, `closed`, `clash`, `entranceReady`, `deposit`, `history`, and `by`. Each member's `crew:job` carries `teamId`. A shared ticking area is named `crew_team_<teamId>`. The circle fallback keeps the older `crew_<jobId>` name.
