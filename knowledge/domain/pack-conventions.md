@@ -177,8 +177,6 @@ Saved on the worker by `character.js`.
 
 Day clock in `life.js`, from the 2026-11-28 villager day: midday break `6000`–`7000`, evening gathering `10000`–`11000`, head home `11000`, dusk `12000`.
 
-The `crew:role` sentence higher up still says indexes 0–3. `ROLE_LIST` on this commit is the 0–6 list in this section.
-
 ## Open questions
 
 1. No document says which `format_version` a brand-new file type should use. Day 0's rule is "copy the nearest existing file".

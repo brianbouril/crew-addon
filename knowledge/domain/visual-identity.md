@@ -152,7 +152,7 @@ Item and entity names in lang are title case. Interact lines are sentence case. 
 ## Open questions
 
 1. Nose, brow, eye, jeans-shade, and boot colors are in the generator. Day 0 did not confirm each of them in the most common PNG pixels. They are painted; they are small.
-2. The Survey Stake, sieve, and forge icons use a `#000000` outline. Role skins do not. The day-0 read that found no black pixel was before those icons.
+2. The Survey Stake, sieve, and forge icons use a `#000000` outline. Rank badges use that outline on the badge only. Role skins do not. The day-0 read that found no black pixel was before those icons and badges.
 3. Decision 12 says the worker is about 1.75 blocks tall and needs 2 blocks of headroom. The collision box height is `1.8`. The client entity scale is `0.8`. The files do not say which number is the intended on-screen height.
 4. `knowledge/assets/examples/` has no annotated Do/Don't PNGs. The pictures to compare against are the files under `crew_rp/textures/`.
 5. There is no lore file beyond the lang strings and the guide pages. The guide does not give the workers a backstory.
