@@ -41,6 +41,20 @@ Entity skins and pack icons in this pack are 64×64. The shipped Survey Stake it
 
 A hand edit of a PNG will not match the next run of `make_textures.mjs`. An optional script argument writes 8× preview PNGs. Those previews are not in the packs.
 
+## Rank badges
+
+`rankBadge()` in `tools/make_textures.mjs` writes five 64×64 textures. The painted texels sit on the `rankBadge` cube in `worker.geo.json` (4×4×1, UV 48, 56). A `#000000` outline (`BLACK` `[0, 0, 0, 255]`) is on that badge only. Role skins are not drawn with that outline.
+
+| `crew:rank` | Name | File | Fill in the generator |
+| --- | --- | --- | --- |
+| 0 | Novice | `crew_rp/textures/entity/rank_novice.png` | `#c4c4c4` `[196, 196, 196]` |
+| 1 | Apprentice | `crew_rp/textures/entity/rank_apprentice.png` | `#ff7814` `[255, 120, 20]` |
+| 2 | Journeyman | `crew_rp/textures/entity/rank_journeyman.png` | `#487a3e` `[72, 122, 62]` |
+| 3 | Expert | `crew_rp/textures/entity/rank_expert.png` | `#345caa` `[52, 92, 170]` |
+| 4 | Master | `crew_rp/textures/entity/rank_master.png` | `#f5c414` `[245, 196, 20]` |
+
+`controller.render.crew_rank_badge` selects `Array.ranks` in that order and shows only the `rankBadge` cube. `controller.render.crew_worker` keeps that cube hidden. The five PNGs on `main` at `e0a22bad` are 64×64. This file does not edit them.
+
 ## Shading
 
 The generator uses a base color and a darker partner, then a few speckles:
@@ -138,7 +152,7 @@ Item and entity names in lang are title case. Interact lines are sentence case. 
 ## Open questions
 
 1. Nose, brow, eye, jeans-shade, and boot colors are in the generator. Day 0 did not confirm each of them in the most common PNG pixels. They are painted; they are small.
-2. The Survey Stake, sieve, and forge icons use a `#000000` outline. Role skins do not. The day-0 read that found no black pixel was before those icons.
+2. The Survey Stake, sieve, and forge icons use a `#000000` outline. Rank badges use that outline on the badge only. Role skins do not. The day-0 read that found no black pixel was before those icons and badges.
 3. Decision 12 says the worker is about 1.75 blocks tall and needs 2 blocks of headroom. The collision box height is `1.8`. The client entity scale is `0.8`. The files do not say which number is the intended on-screen height.
 4. `knowledge/assets/examples/` has no annotated Do/Don't PNGs. The pictures to compare against are the files under `crew_rp/textures/`.
 5. There is no lore file beyond the lang strings and the guide pages. The guide does not give the workers a backstory.

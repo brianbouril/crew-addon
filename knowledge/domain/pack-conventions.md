@@ -149,6 +149,34 @@ The BP header description still says "v0.2: quarry and branch mining". The versi
 - Console lines that already exist: `[Crew]`, `[Crew-Schema]`, `[Crew-Event]`, `[Crew-Result]`, `[Crew-Inside]`, `[Crew-NoSight]`, `[Crew-Blink]`.
 - Player-visible guide copy is authored in `guide_pages.js`, not by editing `PLAYER_GUIDE.md` directly.
 
+## Character and movement
+
+Checked against `main` at `e0a22bad`. These keys are in addition to the role and settlement lists above. Do not rename them.
+
+Client-synced entity properties on `crew:worker` in `crew_bp/entities/worker.json`. They are not saved dynamic properties.
+
+| Property | Type | Range | Default | What the pack uses it for |
+| --- | --- | --- | --- | --- |
+| `crew:rank` | int | 0–4 | 0 | Badge. 0 Novice, 1 Apprentice, 2 Journeyman, 3 Expert, 4 Master. `syncBadge` in `character.js` writes the index for the current role's score. `Array.ranks` is that same order. |
+| `crew:walk` | float | 0–10000 | 0 | Distance added as the worker moves, so the walk cycle can follow the feet. `bumpWalk` wraps it at 10000. |
+| `crew:look` | float | −90–90 | 0 | Head lead in degrees. `setLook` in `runner.js` clamps the value it writes to −75 through 75. |
+
+Saved on the worker by `character.js`.
+
+| Key | Stored as | What the file says |
+| --- | --- | --- |
+| `crew:career` | JSON `{ scores }` | One score per role name. A missing career reads as 0, which is Novice. |
+| `crew:journal` | JSON array | At most 14 days. Each row is `{ day, text }`. |
+| `crew:today` | JSON | `{ day, counts, notes }` for the current world day. |
+| `crew:shownDay` | number, `getDynamicProperty` | World day the owner last opened this worker's menu. `awayText` is menu text only. It does not send chat. |
+| `crew:traitSalt` | number | Added to the entity id when personality is picked. A reroll adds 1. |
+
+`RANK_AT` in `character.js` is 0, 500, 2000, 8000, 20000. Master tools use `MASTER_WEAR` 2 (damage half as often, on top of Unbreaking). A Master Miner's `oreSightReach` is 24 (`ORE_SIGHT` 16 plus `ORE_SIGHT_BONUS` 8). `canNoticeOre` still requires `canSee`. A block behind stone is false at every rank.
+
+`ROLE_LIST` in `tools.js` on this commit is Miner, Digger, Woodcutter, Farmer, Hauler, Sifter, Smith. Smith is index 6. `WORK.Smith` counts `smelted`. `smith.js` does not call `noteWork`. The comment at the top of `character.js` still says the Smith pack is unmerged.
+
+Day clock in `life.js`, from the 2026-11-28 villager day: midday break `6000`–`7000`, evening gathering `10000`–`11000`, head home `11000`, dusk `12000`.
+
 ## Open questions
 
 1. No document says which `format_version` a brand-new file type should use. Day 0's rule is "copy the nearest existing file".
