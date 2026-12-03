@@ -2,7 +2,7 @@
 // server console, or (Phase 2) an LLM bridge. Orders are plain objects:
 //   { worker: "Digby", job: "quarry", params: { from, to, facing, deposit, keep, clear_above } }
 import { JOBS, roleRefusal, roleTakes, validate } from "./catalog.js";
-import { fmt, getJSON, setJSON } from "./util.js";
+import { fmt, getJSON, onlinePlayer, setJSON } from "./util.js";
 import { getRegistry, resolvePlace } from "./store.js";
 import { canCommand, findWorker, loadedWorkers, meta, roleOf } from "./workers.js";
 import { isResting, keepUp, pausedJob, resumeJob, startJob, stopJob, statusText, tagTeam } from "./runner.js";
@@ -65,7 +65,7 @@ function dispatchOne(by, order) {
   const byRef = { id: by.id, name: by.name, console: !!by.console };
   // an order that gives it something to do wakes it, and at night it stays up to do it
   // (go_home isn't here on purpose: sent at night, the worker walks home and the routine puts it to bed)
-  if (["come", "drop_off", "resume", "quarry", "branch_mine", "prospect", "forest", "field", "haul", "haul_now", "supply", "smith"].includes(v.job) || isEarth(v.job)) keepUp(e);
+  if (["come", "drop_off", "resume", "quarry", "branch_mine", "prospect", "forest", "field", "haul", "haul_now", "supply", "follow", "smith"].includes(v.job) || isEarth(v.job)) keepUp(e);
   const hauler = roleOf(e) === "Hauler";
   if (hauler && ["resume", "haul_now", "round", "supply"].includes(v.job)) e.setDynamicProperty("crew:hold", undefined);
 
@@ -74,7 +74,11 @@ function dispatchOne(by, order) {
       e.setDynamicProperty("crew:autoResume", undefined); // a player's stop isn't picked back up in the morning
       pauseSieve(e);
       // a stopped Hauler starts no rounds by itself until Continue or Do a round now
-      if (hauler) e.setDynamicProperty("crew:haulOff", true);
+      if (hauler) {
+        e.setDynamicProperty("crew:haulOff", true);
+        e.setDynamicProperty("crew:followResume", undefined);
+        setJSON(e, "crew:followHold", undefined);
+      }
       if (roleOf(e) === "Smith") e.setDynamicProperty("crew:smithOff", true);
       const crew = teamByWorker(e.id);
       if (order.teamPause && crew && crew.members.length > 1) return pauseTeamJob(by, e);
@@ -352,6 +356,21 @@ function dispatchOne(by, order) {
       startJob(e, r.job);
       return { ok: true, message: r.message };
     }
+    case "follow": {
+      if (p.end) return endFollow(e, m);
+      const named = String(p.player ?? "").trim();
+      const who = named || (by.console ? "" : by.name);
+      if (!who) return { ok: false, message: "follow needs 'player' when sent from the console." };
+      const live = getJSON(e, "crew:job", undefined);
+      if (live?.type === "follow" && String(live.target?.name ?? "").toLowerCase() === who.toLowerCase()) return endFollow(e, m);
+      const pl = onlinePlayer({ name: who });
+      e.setDynamicProperty("crew:followResume", undefined);
+      setJSON(e, "crew:followHold", undefined);
+      e.setDynamicProperty("crew:hold", undefined);
+      const target = { id: pl?.id, name: pl?.name ?? who };
+      startJob(e, { type: "follow", id: newId(), by: byRef, target });
+      return { ok: true, message: `${m.name} will follow ${target.name}, a few blocks behind, and carry what you hand it.` };
+    }
     case "join": {
       const leadName = String(p.lead ?? "").trim();
       if (!leadName) return { ok: false, message: `Which job should ${m.name} join? Name the lead, or link your Survey Stake to them.` };
@@ -413,7 +432,10 @@ export function pauseTeamJob(by, e) {
     names.push(mem.name);
     if (!ent) continue;
     const job = getJSON(ent, "crew:job", undefined);
-    if (job?.teamId === t.id) stopJob(ent, `paused by ${by.name}.`);
+    if (job?.teamId === t.id) {
+      if (job.type === "follow") ent.setDynamicProperty("crew:followKeep", true);
+      stopJob(ent, `paused by ${by.name}.`);
+    }
   }
   return { ok: true, message: `Paused the ${jobLabel(t.type)} for ${names.join(" and ")}.` };
 }
@@ -468,6 +490,26 @@ export function orderSettlement(by, s, what, role = "all") {
   if (queued) msg += ` ${queued} far away will do it when their area loads.`;
   if (failed.length) msg += ` ${failed.length} couldn't: ${failed.slice(0, 3).join("; ")}${failed.length > 3 ? "; ..." : ""}`;
   return { ok: sent + queued > 0, message: msg };
+}
+
+/**
+ * Stop following. Cargo stays. Rounds resume after the usual minute, unless Stop had already
+ * turned them off.
+ * @param {import("@minecraft/server").Entity} e
+ * @param {{name: string}} m
+ */
+function endFollow(e, m) {
+  e.setDynamicProperty("crew:followResume", undefined);
+  setJSON(e, "crew:followHold", undefined);
+  const live = getJSON(e, "crew:job", undefined);
+  if (live?.type === "follow") {
+    if (live.teamId) e.setDynamicProperty("crew:teamLeave", 1);
+    stopJob(e, undefined, true);
+  }
+  const roundsOff = !!e.getDynamicProperty("crew:haulOff");
+  e.setDynamicProperty("crew:hold", roundsOff ? undefined : HOLD_AFTER_ORDER);
+  const back = roundsOff ? "Its rounds stay off until Continue." : "It will go back to its rounds in a minute.";
+  return { ok: true, message: `${m.name} stopped following. What you handed it stays with it. ${back}` };
 }
 
 /**

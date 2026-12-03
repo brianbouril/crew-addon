@@ -5,7 +5,7 @@ import { isResting, startEngine } from "./runner.js";
 import { bedAt, getHome, sameBed } from "./life.js";
 import { toolSchemas } from "./catalog.js";
 import { STAKE, linkWorker, stakeTap, stakeUse, startOutlines } from "./marker.js";
-import { bellMenu, giveHeldChests, giveHeldTool, giveHeldTorches, openMenu } from "./ui.js";
+import { bellMenu, giveHeldCargo, giveHeldChests, giveHeldTool, giveHeldTorches, openMenu } from "./ui.js";
 import { CHEST } from "./hauler.js";
 import { TORCH } from "./blocks.js";
 import { startWelcome } from "./guide.js";
@@ -123,16 +123,19 @@ world.beforeEvents.playerInteractWithEntity.subscribe((ev) => {
   } else if (ev.itemStack?.typeId === STAKE) {
     ev.cancel = true;
     stakeLink(player, target);
+  } else if (ev.itemStack?.typeId === CHEST && roleOf(target) === "Hauler") {
+    // chests for the depot, not cargo
+    ev.cancel = true;
+    system.run(() => giveHeldChests(player, target));
+  } else if (roleOf(target) === "Hauler" && ev.itemStack) {
+    ev.cancel = true;
+    system.run(() => giveHeldCargo(player, target));
   } else if (ev.itemStack?.typeId === TORCH) {
     ev.cancel = true;
     system.run(() => giveHeldTorches(player, target));
   } else if (toolInfo(ev.itemStack)) {
     ev.cancel = true;
     system.run(() => { giveHeldTool(player, target); });
-  } else if (ev.itemStack?.typeId === CHEST && roleOf(target) === "Hauler") {
-    // chests for the depot
-    ev.cancel = true;
-    system.run(() => giveHeldChests(player, target));
   }
 });
 

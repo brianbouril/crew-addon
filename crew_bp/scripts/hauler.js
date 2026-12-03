@@ -2,6 +2,7 @@
 // settlement's diggers drop off to the depot, a marked area where it sets up chests and sorts
 // everything into them. It never digs. Three rounds a day on a fixed route (plus an extra trip when a
 // drop-off chest is nearly full), tidying the depot in between; it sleeps and tires like the others.
+// specs/hauler-follow.md: follow a player like a tamed wolf and carry what they hand it.
 //
 // The engine (runner.js) owns walking and the job lifecycle; it calls stepHaul for the Hauler's job
 // types and haulerIdle once a second for an idle Hauler, passing its helpers in (no import cycle).
@@ -12,13 +13,14 @@
 import { BlockPermutation, world } from "@minecraft/server";
 import { CARGO_END, HAUL_SLOTS, KIT_SLOTS, SUPPLY_FIRST, addToKit, isGear, isHaulerBuild, roleKinds, stash, toolInfo } from "./tools.js";
 import { cargoLimit, noteWork, speedFactor, supplyFrom } from "./character.js";
-import { DAWN, DRAIN_PER_BLOCK, DUSK, EXHAUSTED, FOOD, PACKED_FOOD, PACKED_TORCHES, TIRED, eatOne, energy, isFood, isNight, setEnergy } from "./life.js";
+import { DAWN, DRAIN_PER_BLOCK, DUSK, EXHAUSTED, FOOD, PACKED_FOOD, PACKED_TORCHES, TIRED, eatOne, energy, isFood, isNight, isSupply, setEnergy } from "./life.js";
 import { dist, floorV, fmt, getJSON, onlinePlayer, setJSON, tell } from "./util.js";
 import { emit, loadedWorkers, meta, roleOf } from "./workers.js";
 import { getPlaces } from "./store.js";
 import { addStorage, getSeen, getSettlements, isDepotChest, isStorage, noteChestUse, peopleOf, rosterOf, saveDepotUnits, setDepot, settlementOf, stockAt, storageSpots } from "./settlement.js";
 import { AIR, LIGHT, TORCH, passable } from "./blocks.js";
 import { linkedForge, outputPos } from "./smith.js";
+import { SEPARATION, isLead } from "./team.js";
 
 export { CARGO_END, HAUL_SLOTS, SUPPLY_FIRST, isGear, isHaulerBuild };
 export const CARGO_FIRST = KIT_SLOTS;
@@ -37,8 +39,12 @@ export const DEPOT_DEFAULT = { width: 5, length: 7 }; // holds 16 chests
 const RETRY_AREA = 1200; // a minute
 const RETRY_FULL = 100; // ticks (5 s) between checks for room while the depot is full
 const SLOW_LOADED = 1.3; // walks this much slower with all 18 slots full
-/** Seconds it stays put after a player called it somewhere (Come here, Go home, Drop off), before going back to its rounds. */
+/** Seconds it stays put after a player called it somewhere (Come here, Go home, Drop off, or it stopped following), before going back to its rounds. */
 export const HOLD_AFTER_ORDER = 60;
+/** Stand this close to the player it is following. A helper stands SEPARATION further back. */
+export const FOLLOW_NEAR = 3;
+/** Past this, catch-up aims straight at the player. Closer than this, the villager path is used. */
+export const FOLLOW_CATCH = 12;
 
 /**
  * @typedef {import("@minecraft/server").Entity} Entity
@@ -47,7 +53,7 @@ export const HOLD_AFTER_ORDER = 60;
  * @typedef {{dim: string, x: number, y: number, z: number, label: string}} Spot
  * @typedef {import("./settlement.js").Depot} Depot
  * @typedef {import("./settlement.js").DepotUnit} DepotUnit
- * @typedef {{walkTo: (rt: any, goal: V3, reach: number, beside?: boolean, noShortcut?: boolean) => "moving"|"arrived"|"failed", stopJob: (e: Entity, why: string | undefined, done?: boolean) => void, startRest: (e: Entity, reason: "night"|"tired") => void, startJob: (e: Entity, job: any) => void, resumeJob: (e: Entity) => any}} Ctx
+ * @typedef {{walkTo: (rt: any, goal: V3, reach: number, beside?: boolean, noShortcut?: boolean, toStand?: boolean, smooth?: boolean) => "moving"|"arrived"|"failed", stopJob: (e: Entity, why: string | undefined, done?: boolean) => void, startRest: (e: Entity, reason: "night"|"tired") => void, startJob: (e: Entity, job: any) => void, resumeJob: (e: Entity) => any}} Ctx
  */
 
 const testFast = () => /** @type {any} */ (globalThis).crewTestFast === true;
@@ -59,7 +65,7 @@ export const loadTicks = (stacks) => pace(10 + 10 * Math.max(0, stacks));
 export const drainPerBlock = (fill) => DRAIN_PER_BLOCK * 0.5 * (1 + 0.5 * Math.max(0, Math.min(1, fill)));
 
 export const isHauler = (/** @type {Entity} */ e) => roleOf(e) === "Hauler";
-export const HAUL_JOBS = ["round", "haul", "tidy", "supply"];
+export const HAUL_JOBS = ["round", "haul", "tidy", "supply", "follow"];
 /** A worker is low under this many torches or this much food (Brian, Nov 28). Top up uses the morning restock amounts. */
 export const LOW_TORCHES = 16;
 export const LOW_FOOD = 2;
@@ -235,6 +241,33 @@ export const cargoUsed = (e) => {
   const inv = invOf(e);
   return inv ? cargo(inv, e).length : 0;
 };
+/**
+ * The player handed this stack over. It goes in the cargo slots, never the kit and never the
+ * chest supply. Chests stay on the depot-supply path. A stack that fits counts as delivered.
+ * @param {Entity} e @param {import("@minecraft/server").ItemStack} item
+ * @returns {import("@minecraft/server").ItemStack | undefined} what didn't fit
+ */
+export function acceptCargo(e, item) {
+  const inv = invOf(e);
+  if (!inv || !item || item.typeId === CHEST) return item;
+  const before = cargo(inv, e).length;
+  const left = toCargo(inv, item, e);
+  const took = item.amount - (left?.amount ?? 0);
+  if (took > 0) noteWork(e, "delivered", Math.max(1, cargo(inv, e).length - before));
+  showLoad(e);
+  return left;
+}
+/**
+ * Something the player can take back. A Hauler's cargo slots count even when the stack is food
+ * or torches. Supply-slot food and chests stay (keepsItem). Other roles still keep torches and food.
+ * @param {Entity} e @param {number} slot @param {import("@minecraft/server").ItemStack} item
+ */
+export function isCarried(e, slot, item) {
+  if (!item || keepsItem(e, slot, item)) return false;
+  if (isHauler(e) && slot >= KIT_SLOTS && slot < supplyFrom(e)) return true;
+  if (isSupply(item.typeId)) return false;
+  return true;
+}
 /** Adds to the cargo slots only. Returns what didn't fit. @param {Container} inv @param {import("@minecraft/server").ItemStack} item @param {Entity} [who] */
 const toCargo = (inv, item, who) => stash(inv, item, KIT_SLOTS, who ? KIT_SLOTS + cargoLimit(who) : CARGO_END);
 /**
@@ -461,8 +494,10 @@ export function haulerIdle(e, ctx) {
   const d = s?.depot;
   if (!d || d.dim !== e.dimension.id) return;
   if (energy(e) < EXHAUSTED) return ctx.startRest(e, "tired");
-  // a round that was interrupted (an order, a restart in the middle of an order) carries on
+  // a round that was interrupted (an order, a restart in the middle of an order) carries on.
+  // A paused follow waits for Continue. A round must not start over it.
   const pausedType = getJSON(e, "crew:paused", undefined)?.job?.type;
+  if (pausedType === "follow") return;
   if (pausedType === "round" || pausedType === "supply") {
     ctx.resumeJob(e);
     return;
@@ -546,7 +581,84 @@ export function stepHaul(rt, ctx) {
   if (job.type === "round") return stepRound(rt, ctx, inv);
   if (job.type === "haul") return stepHaulJob(rt, ctx, inv);
   if (job.type === "supply") return stepSupply(rt, ctx, inv);
+  if (job.type === "follow") return stepFollow(rt, ctx);
   return stepTidy(rt, ctx);
+}
+
+/**
+ * Night or exhaustion pauses the follow and sends it to bed. The player it was following is kept
+ * on crew:followHold so the morning (or the rest) picks the same person up. A round already saved
+ * on crew:paused is left there.
+ * @param {any} rt @param {Ctx} ctx @param {"night" | "tired"} why
+ */
+function restFromFollow(rt, ctx, why) {
+  const { e, job } = rt;
+  setJSON(e, "crew:followHold", { target: job.target, teamId: job.teamId, by: job.by });
+  e.setDynamicProperty("crew:followResume", true);
+  ctx.startRest(e, why);
+}
+
+/**
+ * Follow a player the way a tamed wolf does: stand a few blocks off, walk the villager path when
+ * they are close, and aim straight when they are far. Never blink. Rounds stay paused until this ends.
+ * @param {any} rt @param {Ctx} ctx
+ */
+function stepFollow(rt, ctx) {
+  const { e, job, st } = rt;
+  const why = stopping(e);
+  if (why) {
+    restFromFollow(rt, ctx, why);
+    return;
+  }
+  const target = job.target;
+  const p = target ? onlinePlayer(target) : undefined;
+  const who = target?.name ?? "you";
+  if (!p || p.dimension.id !== e.dimension.id) {
+    rt.walk = undefined;
+    e.setProperty("crew:anim", 0);
+    st.lost = true;
+    st.catching = false;
+    if (!st.toldLost) {
+      st.toldLost = true;
+      emit(e, "follow_lost", { who }, `I can't see ${who} from here. I'll wait, and follow again when I can.`);
+    }
+    return;
+  }
+  st.lost = false;
+  st.toldLost = false;
+  const here = floorV(p.location);
+  const gap = dist(e.location, p.location);
+  const lead = !job.teamId || isLead(job.teamId, e.id);
+  const reach = lead ? FOLLOW_NEAR : FOLLOW_NEAR + SEPARATION;
+  if (gap <= reach) {
+    rt.walk = undefined;
+    e.setProperty("crew:anim", 0);
+    st.catching = false;
+    st.toldCatch = false;
+    try {
+      e.teleport(e.location, { facingLocation: p.location });
+    } catch {
+      /* cosmetic */
+    }
+    if (!st.greeted) {
+      st.greeted = true;
+      emit(e, "follow_near", { who: p.name }, `following ${p.name}. Hand me what you want carried.`);
+    }
+    return;
+  }
+  st.catching = gap > FOLLOW_CATCH;
+  if (st.catching && !st.toldCatch) {
+    st.toldCatch = true;
+    emit(e, "follow_catch", { who: p.name }, `catching up to ${p.name}.`);
+  }
+  if (!st.catching) st.toldCatch = false;
+  if (!st.goal || dist(st.goal, here) > 2) {
+    st.goal = here;
+    rt.walk = undefined;
+  }
+  // Close: roads and a straight glide. Far: aim straight. The last two flags are no-blink, then smooth.
+  ctx.walkTo(rt, st.goal, reach, false, true, st.catching, !st.catching);
+  e.setProperty("crew:anim", rt.walk?.path ? 1 : 0);
 }
 
 /**
@@ -2085,6 +2197,12 @@ function stepSupply(rt, ctx, inv) {
 // ---------- status ----------
 /** Words for the status line and the roster. @param {Entity} e @param {any} job @param {any} st */
 export function haulStatus(e, job, st) {
+  if (job.type === "follow") {
+    const who = job.target?.name ?? "you";
+    if (st?.lost) return `Waiting for ${who}`;
+    if (st?.catching) return `Catching up to ${who}`;
+    return `Following ${who}`;
+  }
   if (job.type === "tidy") return st?.phase === "to_depot" ? "Going back to the depot" : "Tidying the depot";
   if (job.type === "haul") return `Hauling from ${job.from.label} to ${job.to.label}`;
   if (job.type === "supply") {
