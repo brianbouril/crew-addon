@@ -90,9 +90,9 @@ anything moves.
 | `resume` | none | Continues the paused quarry or branch mine (kept when it was stopped, sent to drop off, or called over) from the step where it stopped | v0.2+ |
 | `drop_off` | `deposit` (optional; defaults to the last chest it used) | Stops any job, carries everything except the tool kit and torches to the chest, goes idle | v0.2+ |
 | `status` | none | Job, progress %, phase, blocks it left, items carried, tools and uses left | v0.2 |
-| `collect_skipped` | `job` (default: last) | Goes back for blocks a job left because no tool could harvest them, once it has a better tool | Planned |
+| `collect_skipped` | `job` (default: last) | Goes back for blocks a job left because no tool could harvest them, once it has a better tool. The role that left them. | v0.9 unreleased |
 | `haul` | `from`, `to` (places), `items` (optional filter) | Moves chest contents between named places, e.g. to "blue base" | Planned |
-| `scout` | `area`, `report` = structures / ores | Walks a box and reports finds without digging | Planned |
+| `scout` | `from`, `to`, `report` = structures / ores / both (default both) | Miner walks a box and reports structures and exposed ores without digging | v0.9 unreleased |
 
 ### Branch mine layout
 
@@ -406,8 +406,9 @@ Spec: `specs/hauler.md` (ready Nov 18).
    of wherever it stands.
 
 ### v0.9 Loose ends
-- `collect_skipped`: go back with a better tool for blocks it had to leave (the role that left it).
-- `scout`: walk an area without digging and report structures and exposed ores (Miner).
+Spec: `specs/loose-ends.md` (building). Defaults are listed there as open questions.
+- [x] `collect_skipped`: go back with a better tool for blocks it had to leave (the role that left it). Shares the team cap of 2, uses the direct walk to a work stand, and pauses for the day like a quarry.
+- [x] `scout`: a Miner walks a staked box without digging and reports structures and exposed ores. A Master looks farther along open air. Buried ore stays unreported.
 - **Move like a villager** (Brian, Nov 14; built on `feat/move-like-a-villager`, mock-tested; playtest the feet, the head lead, and the roads). From comparing with Mojang's vanilla villager files in
   bedrock-samples: `villager_v2.json`, `villager.animation.json`. The Script API can't hand a mob
   a destination, so travel stays scripted (A* + glide); these make it look and feel vanilla.
@@ -428,7 +429,7 @@ Spec: `specs/hauler.md` (ready Nov 18).
      and planks 1, anything else 3), avoid jumps (cost 20) and big drops, and keep off beds and job
      blocks (50). Give `path.js` block costs the same way, so workers use the roads players build
      and stay off crops, beds and workstations.
-- Action-bar progress.
+- [x] **Action-bar progress** (v0.9, unreleased): about once a second, the owner and the player who gave the order see the worker's short status on the action bar. The chat notes at each 10% stay.
 
 ### Later
 - **Danger:** mobs can knock a worker out; it wakes in its bed and loses what it carried.

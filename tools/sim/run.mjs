@@ -52,6 +52,7 @@ const steps = [
   ["dev mode", ["devmode_test.mjs"]],
   ["worker character", ["character_test.mjs"]],
   ["teamwork", ["teamwork_test.mjs"]],
+  ["loose ends", ["loose_test.mjs"]],
   ["main.js loads", ["-e", 'import("./scripts/main.js").then(() => console.log("ok"))']],
   // A test written before its feature (test-writer subagent) goes in with { todo: true }: it runs,
   // but its failure doesn't fail the run. The builder removes the flag once it passes; a branch

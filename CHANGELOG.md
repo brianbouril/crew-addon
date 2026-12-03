@@ -5,6 +5,7 @@ turns it into that version's section.
 
 ## Unreleased
 
+- **Leftovers, scouting, and progress.** When a job leaves a block because no tool could break it, that spot stays on a list. Give the worker a tool that can break it and pick Collect leftovers (or `/crew:collect`). The role that left the block is the one that goes back. A Miner can scout a staked box (`/crew:scout`) and report structures and exposed ore without digging. While any job runs, the action bar shows how far along it is.
 - **Teamwork.** Two workers of the same role can share one staked job: a quarry, earthworks (flatten, fill, a build site, a trench, a moat, a terrace, or a path), a prospecting claim, a forest, or a field. Start it with the linked worker as you do now, then add one helper from the confirm screen or from Add a helper on that worker's menu. They split the work and keep going if one of them stops or runs out of tools. At night they both go home and pick it up together in the morning. `/crew:join`, `/crew:leave`.
 - **Digger earthworks.** With the Survey Stake, Level this ground (flatten, fill holes,
   clear a build site, or terrace a hillside), Dig a trench or moat, or Lay a path. The
