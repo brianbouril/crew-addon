@@ -73,7 +73,14 @@ class Dimension {
 }
 let nextId = 1;
 class Entity {
-  constructor(typeId, loc, dim) { this.typeId = typeId; this.location = { ...loc }; this.dimension = dim; this.id = String(nextId++); this.isValid = true; this.props = new Map(); this.inv = new Container(36); this.nameTag = ""; this.events = []; this.anim = 0; }
+  constructor(typeId, loc, dim) {
+    this.typeId = typeId; this.location = { ...loc }; this.dimension = dim; this.id = String(nextId++); this.isValid = true; this.props = new Map(); this.inv = new Container(36); this.nameTag = ""; this.events = []; this.anim = 0;
+    // @minecraft/server 2.2.0 Player.onScreenDisplay.setActionBar. Workers are not players;
+    // tests that need the bar put the same shape on the player object.
+    this.bars = [];
+    const ent = this;
+    this.onScreenDisplay = { setActionBar(text) { ent.bars.push(String(text)); ent.actionBar = String(text); } };
+  }
   getDynamicProperty(k) { return this.props.get(k); }
   setDynamicProperty(k, v) { if (v === undefined) this.props.delete(k); else this.props.set(k, v); }
   getComponent(n) { return n === "minecraft:inventory" ? { container: this.inv } : undefined; }

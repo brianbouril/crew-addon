@@ -17,6 +17,7 @@ import { SLOT_WORDS, haulStatus, haulerIdle, haulerIdleStatus, haulerWaitLine, i
 import { earthLabel, earthStatus, isEarthJob, stepEarth } from "./earthworks.js";
 import { cargoLimit, glanceState, greetNearby, mingle, noteEvent, noteWork, oreSightReach, pauseStation, planDay, react, resumeStation, sayNear, speedFactor, wearStride } from "./character.js";
 import { addQuota, besideEntrance, claimVein, entranceReady, eventFields, holdClaim, isClosed, isLead, keepTeamLoaded, leaveMember, markEntrance, markPaused, noteDug, otherHolds, partnerLive, passIndex, passedCount, progressMark, prospectCursor, quarryCursor, quarryPct, releasePlot, removeTeamArea, rememberPct, scrub, shortLine, statusLine, syncDeposit, teamByWorker, tryClose, veinOwner } from "./team.js";
+import { isLooseJob, looseStatus, stepLoose } from "./loose.js";
 
 /**
  * @typedef {import("@minecraft/server").Entity} Entity
@@ -120,7 +121,7 @@ export function startJob(e, job) {
   job.began = world.getTimeOfDay();
   job.beganDay = world.getDay();
   stopJob(e, undefined);
-  const st = { phase: job.type === "come" ? "walking" : job.type === "smith" ? "to_forge" : job.type === "prospect" ? "entrance" : isEarthJob(job) ? "work" : "travel_in", i: 0, pct: 0, finds: [], hazards: {}, blinks: 0, uses: {}, skipped: [], skipCount: {}, skipTotal: 0 };
+  const st = { phase: job.type === "come" ? "walking" : job.type === "smith" ? "to_forge" : job.type === "prospect" ? "entrance" : isEarthJob(job) || isLooseJob(job) ? "work" : "travel_in", i: 0, pct: 0, finds: [], hazards: {}, blinks: 0, uses: {}, skipped: [], skipCount: {}, skipTotal: 0 };
   e.setDynamicProperty("crew:earthWait", undefined);
   e.setDynamicProperty("crew:earthKick", undefined);
   setJSON(e, "crew:job", job);
@@ -151,15 +152,22 @@ export function startJob(e, job) {
     const b = job.box;
     emit(e, "job_started", { ...eventFields(job), mode: job.type, corner: fmt(b.min), size: [b.max.x - b.min.x + 1, b.max.z - b.min.z + 1], deposit: job.deposit.label },
       `starting a ${job.type} at ${fmt(b.min)}, ${b.max.x - b.min.x + 1} by ${b.max.z - b.min.z + 1}. Depositing at ${job.deposit.label}.`);
+  } else if (job.type === "collect_skipped") {
+    emit(e, "job_started", { mode: "collect_skipped", blocks: job.blocks?.length ?? 0 },
+      `going back for ${job.blocks?.length ?? 0} block${job.blocks?.length === 1 ? "" : "s"} I had to leave.`);
+  } else if (job.type === "scout") {
+    const b = job.box;
+    emit(e, "job_started", { mode: "scout", corner: b ? fmt(b.min) : undefined, report: job.report, lanes: job.lanes?.length ?? 0 },
+      `scouting from ${b ? fmt(b.min) : "here"}, reporting ${job.report === "both" ? "structures and exposed ores" : job.report}. I won't dig.`);
   }
 }
 
 const isDig = (/** @type {any} */ job) => job?.type === "quarry" || job?.type === "branch_mine" || job?.type === "prospect" || isEarthJob(job);
 const isPlot = (/** @type {any} */ job) => job?.type === "forest" || job?.type === "field";
-const isWork = (/** @type {any} */ job) => isDig(job) || isPlot(job) || job?.type === "smith";
-const digName = (/** @type {any} */ job) => (isEarthJob(job) ? earthLabel(job.type) : job.type === "quarry" ? "quarry" : job.type === "prospect" ? "mine" : job.type === "branch_mine" ? "branch mine" : job.type === "smith" ? "forge" : job.type === "supply" ? "delivery" : job.type === "round" ? (/** @type {Record<string, string>} */ (SLOT_WORDS)[job.slot] ?? "round") : job.type);
-/** How far along a job is (0..1): dig or plot steps, or chests on a round. @param {any} job @param {any} st */
-const doneShare = (job, st) => (job.type === "supply" ? ((st.stops ?? []).length ? Math.min(1, (st.di ?? 0) / st.stops.length) : 0) : job.type === "round" ? (job.route?.length ? Math.min(1, (st.idx ?? 0) / job.route.length) : 0) : job.geom?.total ? (st.i ?? 0) / job.geom.total : 0);
+const isWork = (/** @type {any} */ job) => isDig(job) || isPlot(job) || job?.type === "smith" || isLooseJob(job);
+const digName = (/** @type {any} */ job) => (isEarthJob(job) ? earthLabel(job.type) : job.type === "quarry" ? "quarry" : job.type === "prospect" ? "mine" : job.type === "branch_mine" ? "branch mine" : job.type === "scout" ? "scout" : job.type === "collect_skipped" ? "leftover blocks" : job.type === "smith" ? "forge" : job.type === "supply" ? "delivery" : job.type === "round" ? (/** @type {Record<string, string>} */ (SLOT_WORDS)[job.slot] ?? "round") : job.type);
+/** How far along a job is (0..1): dig or plot steps, a scout's lanes, leftovers, or chests on a round. @param {any} job @param {any} st */
+const doneShare = (job, st) => (job.type === "supply" ? ((st.stops ?? []).length ? Math.min(1, (st.di ?? 0) / st.stops.length) : 0) : job.type === "round" ? (job.route?.length ? Math.min(1, (st.idx ?? 0) / job.route.length) : 0) : job.type === "scout" ? Math.min(1, (st.i ?? 0) / Math.max(1, job.lanes?.length ?? 1)) : job.type === "collect_skipped" ? Math.min(1, (st.i ?? 0) / Math.max(1, job.blocks?.length ?? 1)) : job.geom?.total ? (st.i ?? 0) / job.geom.total : 0);
 
 /**
  * Stops whatever the worker is doing. An unfinished quarry or branch mine is kept as the paused
@@ -193,11 +201,13 @@ export function stopJob(e, why, done = false) {
     }
   }
   const keepDig = !done && !leaving && isDig(job) && stNow && !stNow.failed && stNow.i < job.geom.total;
+  const keepLoose = !done && !leaving && isLooseJob(job) && stNow && !stNow.failed && !stNow.finished;
   if (keepDig) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
+  else if (keepLoose) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
   else if (!done && !leaving && isPlot(job) && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
   if ((job?.type === "round" || job?.type === "supply") && !done && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
   if (job?.type === "smith" && !done && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
-  const keepOn = keepDig || ((job?.type === "round" || job?.type === "supply") && !done) || (job?.type === "smith" && !done);
+  const keepOn = keepDig || keepLoose || ((job?.type === "round" || job?.type === "supply") && !done) || (job?.type === "smith" && !done);
   if (job && why) emit(e, "stopped", { reason: why }, keepOn ? `${why} Pick Continue in my menu to pick the ${digName(job)} up where I left off.` : why);
   if (job?.type === "rest") {
     // an order while it's lying in bed: get up beside the bed first
@@ -259,7 +269,7 @@ export function resumeJob(e, quiet = false) {
   setJSON(e, "crew:paused", undefined);
   const job = { ...saved.job, tickingArea: false };
   const st = { ...saved.st, cool: 0, move: undefined, walkAfter: false, needTool: undefined, wait: undefined, blinks: 0, pause: 0, lastPos: undefined };
-  st.phase = job.type === "smith" ? "to_forge" : isEarthJob(job) ? "work" : isPlot(job) ? "scan" : job.type === "round" || job.type === "supply" ? "area" : job.type === "prospect" && !st.entranceDone ? "entrance" : st.i === 0 && !st.stand ? "travel_in" : "return";
+  st.phase = isLooseJob(job) ? "work" : job.type === "smith" ? "to_forge" : isEarthJob(job) ? "work" : isPlot(job) ? "scan" : job.type === "round" || job.type === "supply" ? "area" : job.type === "prospect" && !st.entranceDone ? "entrance" : st.i === 0 && !st.stand ? "travel_in" : "return";
   if (isEarthJob(job)) e.setDynamicProperty("crew:earthKick", true);
   setJSON(e, "crew:job", job);
   setJSON(e, "crew:state", st);
@@ -271,6 +281,7 @@ export function resumeJob(e, quiet = false) {
     else if (job.type === "supply") emit(e, "job_resumed", { mode: "supply" }, "picking the delivery back up.");
     else if (job.type === "smith") emit(e, "job_resumed", { mode: "smith" }, `picking the forge back up.`);
     else if (isPlot(job)) emit(e, "job_resumed", { mode: job.type, step: st.i, total: job.geom?.total }, `picking the ${digName(job)} back up.`);
+    else if (isLooseJob(job)) emit(e, "job_resumed", { mode: job.type, step: st.i }, `picking the ${digName(job)} back up at ${pct}%.`);
     else emit(e, "job_resumed", { mode: job.type, step: st.i, total: job.geom.total }, `picking the ${digName(job)} back up at ${pct}% (step ${st.i} of ${job.geom.total}).`);
   }
   return job;
@@ -313,6 +324,8 @@ export function statusText(e) {
     line = statusLine(e, job, st) ?? `${plotStatus(job, st)}`;
   } else if (job.type === "smith") {
     line = `${smithStatus(job, st)}. At ${where}.`;
+  } else if (isLooseJob(job)) {
+    line = `${statusLine(e, job, st) ?? looseStatus(job, st)} At ${where}.`;
   } else if (isEarthJob(job)) {
     line = statusLine(e, job, st) ?? `${earthStatus(job, st)} At ${where}.`;
   } else if (statusLine(e, job, st)) {
@@ -437,11 +450,13 @@ export function startEngine() {
         // a Hauler's round takes its own work area (and waits for one); tidying the depot needs none
         if (rt.job.type !== "round" && rt.job.type !== "tidy" && rt.job.type !== "supply") keepLoaded(rt);
         const glancing = rt.job.type !== "rest" && holdGlance(rt);
+        showBar(rt);
         if (!glancing) {
           if (rt.job.type === "come") stepCome(rt);
           else if (rt.job.type === "drop_off") stepDropOff(rt);
           else if (rt.job.type === "rest") stepRest(rt);
           else if (rt.job.type === "break" || rt.job.type === "gather" || rt.job.type === "stroll") stepSocial(rt);
+          else if (isLooseJob(rt.job)) stepLoose(rt, looseCtx);
           else if (isPlot(rt.job)) stepPlot(rt, { walkTo });
           else if (isHaulJob(rt.job)) stepHaul(rt, haulCtx);
           else if (isEarthJob(rt.job)) {
@@ -724,6 +739,7 @@ function shortStatus(e, job, st) {
     return paused ? `Idle (${paused.name} paused${paused.pct == null ? "" : ` at ${paused.pct}%`})` : "Idle";
   }
   if (job.type === "smith") return smithStatus(job, st);
+  if (isLooseJob(job)) return shortLine(job, st) ?? looseStatus(job, st);
   if (isHaulJob(job)) return haulStatus(e, job, st);
   if (job.type === "rest") return st?.phase === "asleep" ? (getHome(e) ? "Asleep at home" : "Asleep") : "Going to bed";
   if (job.type === "come") return `Walking to ${job.target?.name ?? job.label}`;
@@ -1653,7 +1669,7 @@ function logSkip(rt, id, c, need) {
   st.skipTotal = (st.skipTotal ?? 0) + 1;
   const first = !st.skipCount[id];
   st.skipCount[id] = (st.skipCount[id] ?? 0) + 1;
-  if (st.skipped.length < SKIP_LOG_MAX) st.skipped.push({ t: id, x: c.x, y: c.y, z: c.z });
+  if (st.skipped.length < SKIP_LOG_MAX) st.skipped.push({ t: id, x: c.x, y: c.y, z: c.z, need });
   console.log(`[Crew-Event] ${JSON.stringify({ type: "skipped_block", worker: meta(rt.e).name, block: id, at: fmt(c), needs: need })}`);
   if (first) emit(rt.e, "skipped", { block: id, at: fmt(c), needs: need }, `left ${blockName(id)} at ${fmt(c)}: it needs a ${need}. I'll leave any more like it and log where.`);
 }
@@ -1854,18 +1870,16 @@ function closeTeamJob(rt) {
 
 function progress(rt) {
   const { st, job, e } = rt;
+  // The action bar carries the percent. Chat stays for start, finish, and problems.
   if (job.teamId && job.geom?.total) {
     const pct = job.type === "quarry" ? quarryPct(job, e.dimension) : Math.floor((100 * Math.min(job.geom.total, passedCount(job.teamId))) / job.geom.total);
-    const mark = progressMark(job.teamId, pct);
-    if (mark !== undefined) emit(e, "progress", { ...eventFields(job), percent: mark, step: st.i, total: job.geom.total }, `${mark}% done.`);
+    progressMark(job.teamId, pct);
     return;
   }
-  const total = job.geom.total;
+  const total = job.geom?.total;
+  if (!total) return;
   const pct = Math.floor((100 * st.i) / total);
-  if (pct >= (st.pct ?? 0) + 10) {
-    st.pct = pct - (pct % 10);
-    emit(e, "progress", { percent: st.pct, step: st.i, total }, `${st.pct}% done.`);
-  }
+  if (pct >= (st.pct ?? 0) + 10) st.pct = pct - (pct % 10);
 }
 
 /** @param {Entity} e @param {any} job @param {Container} inv @returns {"ok"|"full"|"missing"} */
@@ -1921,7 +1935,7 @@ function finish(rt) {
     }
   }
   const skipped = st.skipTotal ? ` Left ${st.skipTotal} block${st.skipTotal === 1 ? "" : "s"} my tools couldn't harvest; their spots are logged.` : "";
-  if (st.skipTotal) setJSON(e, "crew:skipped", { job: job.id, total: st.skipTotal, counts: st.skipCount, blocks: st.skipped });
+  if (st.skipTotal) setJSON(e, "crew:skipped", { job: job.id, role: roleOf(e), total: st.skipTotal, counts: st.skipCount, blocks: st.skipped });
   const veins = st.veins ? ` Dug ${st.veins} ore block${st.veins === 1 ? "" : "s"} out of the walls.` : "";
   const torches = st.torches ? ` Placed ${st.torches} torch${st.torches === 1 ? "" : "es"}.` : "";
   emit(e, "job_done", { ...eventFields(job), mode: job.type, steps: job.geom.total, finds: st.finds.length, skipped: st.skipTotal ?? 0, ore_from_walls: st.veins ?? 0, torches: st.torches ?? 0, stop: job.type === "prospect" ? (st.quotaHit || st.teamQuota ? "quota" : "mined_out") : undefined },
@@ -2222,6 +2236,37 @@ function blink(rt, target) {
 /** What hauler.js needs from the engine (passed in, so hauler.js doesn't import this module). */
 const haulCtx = { walkTo, stopJob, startRest, startJob, resumeJob };
 const smithCtx = { walkTo, stopJob, startRest };
+const looseCtx = { walkTo, stopJob, startRest };
+
+/**
+ * Action bar for the owner and whoever gave the order. Refreshed about once a second.
+ * Chat progress is unchanged. @param {Runtime} rt
+ */
+function showBar(rt) {
+  if ((rt.barIn = (rt.barIn ?? 1) - 1) > 0) return;
+  rt.barIn = 20;
+  let text = "";
+  try {
+    text = `§b${meta(rt.e).name}§r: ${shortStatus(rt.e, rt.job, rt.st)}`;
+  } catch {
+    return;
+  }
+  /** @type {import("@minecraft/server").Player[]} */
+  const who = [];
+  const owner = onlinePlayer({ id: meta(rt.e).ownerId, name: meta(rt.e).ownerName });
+  if (owner) who.push(owner);
+  if (rt.job?.by && !rt.job.by.console) {
+    const by = onlinePlayer(rt.job.by);
+    if (by && by.id !== owner?.id) who.push(by);
+  }
+  for (const p of who) {
+    try {
+      p.onScreenDisplay?.setActionBar(text);
+    } catch {
+      /* this player has no action bar */
+    }
+  }
+}
 
 /** Writes a team id onto the live job and the saved copy. @param {Entity} e @param {string} teamId */
 export function tagTeam(e, teamId) {

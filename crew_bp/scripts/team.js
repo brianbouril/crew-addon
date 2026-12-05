@@ -29,7 +29,7 @@ const AREAS = "crew:teamAreas";
 /** Jobs a second worker of the same role may join. */
 export const SHAREABLE = new Set([
   "quarry", "flatten", "fill", "clear_site", "trench", "moat", "terrace", "path",
-  "forest", "field", "prospect",
+  "forest", "field", "prospect", "collect_skipped",
 ]);
 
 /** @param {string | undefined} type */
@@ -243,6 +243,11 @@ export function cloneJob(src, id, teamId) {
     safe: src.safe,
     signAt: src.signAt,
     decorative: src.decorative,
+    blocks: src.blocks,
+    lanes: src.lanes,
+    report: src.report,
+    role: src.role,
+    sourceJob: src.sourceJob,
   };
 }
 
@@ -1059,6 +1064,7 @@ export function jobLabel(type) {
     quarry: "quarry", prospect: "mine", forest: "forest", field: "field",
     flatten: "flatten", fill: "fill", clear_site: "build site", trench: "trench",
     moat: "moat", terrace: "terrace", path: "path",
+    collect_skipped: "leftover blocks", scout: "scout",
   })[type] ?? type;
 }
 

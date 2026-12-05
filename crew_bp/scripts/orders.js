@@ -23,6 +23,7 @@ import { CLEAR_ABOVE_MAX, layersAbove } from "./blocks.js";
 import { quarryGeom } from "./plans.js";
 import { HOLD_AFTER_ORDER, isHomeChest, isSettlementChest, roundJob, supplyJob } from "./hauler.js";
 import { earthLabel, earthWaiting, isEarth } from "./earthworks.js";
+import { collectOrder, lanesFor, splitHarvest, writeSkipped } from "./loose.js";
 
 /** @typedef {import("./store.js").Commander} Commander */
 
@@ -65,7 +66,7 @@ function dispatchOne(by, order) {
   const byRef = { id: by.id, name: by.name, console: !!by.console };
   // an order that gives it something to do wakes it, and at night it stays up to do it
   // (go_home isn't here on purpose: sent at night, the worker walks home and the routine puts it to bed)
-  if (["come", "drop_off", "resume", "quarry", "branch_mine", "prospect", "forest", "field", "haul", "haul_now", "supply", "smith"].includes(v.job) || isEarth(v.job)) keepUp(e);
+  if (["come", "drop_off", "resume", "quarry", "branch_mine", "prospect", "forest", "field", "haul", "haul_now", "supply", "smith", "collect_skipped", "scout"].includes(v.job) || isEarth(v.job)) keepUp(e);
   const hauler = roleOf(e) === "Hauler";
   if (hauler && ["resume", "haul_now", "round", "supply"].includes(v.job)) e.setDynamicProperty("crew:hold", undefined);
 
@@ -352,6 +353,36 @@ function dispatchOne(by, order) {
       startJob(e, r.job);
       return { ok: true, message: r.message };
     }
+    case "collect_skipped": {
+      const log = collectOrder(e);
+      const which = String(p.job ?? "last").toLowerCase();
+      if (which !== "last" && String(log.job ?? "") !== String(p.job)) {
+        return { ok: false, message: log.job ? `${m.name} only has leftovers from job ${log.job}.` : `${m.name} has no leftovers to collect.` };
+      }
+      const unreachable = log.blocks.filter((b) => b.unreachable);
+      const open = log.blocks.filter((b) => !b.unreachable);
+      if (!open.length && !unreachable.length) return { ok: false, message: `${m.name} has no blocks waiting. A block is logged when a job leaves it because no tool could harvest it.` };
+      if (!open.length) return { ok: false, message: `${m.name} has no blocks left to try. The ones it could not reach are marked unreachable.` };
+      const split = splitHarvest(e, open);
+      const remain = [...split.later, ...split.ready, ...unreachable];
+      if (split.gone.length) writeSkipped(e, remain, log.role, log.job);
+      if (!split.ready.length) {
+        if (split.later.length && split.later.every((b) => b.roleNo)) return { ok: false, message: `${m.name} is a ${roleOf(e)} and can't harvest those blocks.` };
+        const need = split.later[0]?.need || "a better tool";
+        return { ok: false, message: `${m.name} still can't harvest those blocks. They need ${need}.` };
+      }
+      const blocks = split.ready.map((b, i) => ({ ...b, index: i }));
+      startJob(e, { type: "collect_skipped", id: newId(), by: byRef, blocks, keep: "all", sourceJob: log.job });
+      const left = split.later.length ? ` ${split.later.length} still need a better tool, or another role, and stay on the list.` : "";
+      return { ok: true, message: `${m.name} is going back for ${blocks.length} block${blocks.length === 1 ? "" : "s"}. It will carry them.${left}` };
+    }
+    case "scout": {
+      const lanes = lanesFor(p.box);
+      startJob(e, { type: "scout", id: newId(), by: byRef, box: p.box, report: p.report ?? "both", lanes });
+      const size = `${p.box.max.x - p.box.min.x + 1} by ${p.box.max.z - p.box.min.z + 1}`;
+      const what = p.report === "structures" ? "structures" : p.report === "ores" ? "exposed ores" : "structures and exposed ores";
+      return { ok: true, message: `${m.name} will walk the ${size} box and report ${what}. It won't dig.` };
+    }
     case "join": {
       const leadName = String(p.lead ?? "").trim();
       if (!leadName) return { ok: false, message: `Which job should ${m.name} join? Name the lead, or link your Survey Stake to them.` };
@@ -368,6 +399,7 @@ function dispatchOne(by, order) {
       }
       if (!live || !isShareable(live.type)) return { ok: false, message: `${lm.name} isn't on a job a helper can join.` };
       if (!roleTakes(live.type, roleOf(e))) return { ok: false, message: roleRefusal(m.name, roleOf(e), live.type) };
+      if (live.type === "collect_skipped" && !splitHarvest(e, live.blocks ?? []).ready.length) return { ok: false, message: `${m.name} can't harvest those leftovers.` };
       const busy = getJSON(e, "crew:job", undefined);
       if (busy && busy.type !== "rest" && busy.teamId !== live.teamId) return { ok: false, message: `${m.name} is busy. Stop that job before they join ${lm.name}.` };
       const existing = live.teamId ? teamByWorker(lead.id) : undefined;

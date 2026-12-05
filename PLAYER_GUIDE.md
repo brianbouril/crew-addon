@@ -10,21 +10,22 @@ or pick "How workers work" in any worker's menu.
 5. [Earthworks](#earthworks)
 6. [Forests and fields](#forests-and-fields)
 7. [Prospecting](#prospecting)
-8. [Teamwork](#teamwork)
-9. [Tools and tough blocks](#tools-and-tough-blocks)
-10. [Torches](#torches)
-11. [Getting your stuff](#getting-your-stuff)
-12. [Home, sleep and energy](#home-sleep-and-energy)
-13. [Ranks and journal](#ranks-and-journal)
-14. [Your settlement](#your-settlement)
-15. [Haulers](#haulers)
-16. [Stop and continue](#stop-and-continue)
-17. [Sharing and good manners](#sharing-and-good-manners)
-18. [The Sifter](#the-sifter)
-19. [The Smith](#the-smith)
-20. [Dev mode](#dev-mode)
-21. [Commands](#commands)
-22. [Tips](#tips)
+8. [Scout and leftovers](#scout-and-leftovers)
+9. [Teamwork](#teamwork)
+10. [Tools and tough blocks](#tools-and-tough-blocks)
+11. [Torches](#torches)
+12. [Getting your stuff](#getting-your-stuff)
+13. [Home, sleep and energy](#home-sleep-and-energy)
+14. [Ranks and journal](#ranks-and-journal)
+15. [Your settlement](#your-settlement)
+16. [Haulers](#haulers)
+17. [Stop and continue](#stop-and-continue)
+18. [Sharing and good manners](#sharing-and-good-manners)
+19. [The Sifter](#the-sifter)
+20. [The Smith](#the-smith)
+21. [Dev mode](#dev-mode)
+22. [Commands](#commands)
+23. [Tips](#tips)
 
 ## Build a worker
 
@@ -55,7 +56,7 @@ Its name tag shows its name, its job and its best tool.
 - **Tap it holding torches** to give it torches.
 - **Tap it holding the Survey Stake** to link the stake to it, so you can give it orders from anywhere.
 
-The menu has its jobs (a Digger's: Quarry and Earthworks, a Miner's: Prospect), Come here, Stop, Continue, Drop off, Take what it carries, Home (its bed and chest), and Tools (see how worn each tool is).
+The menu has its jobs (a Digger's: Quarry and Earthworks, a Miner's: Prospect and Scout, and Collect leftovers when a job left blocks), Come here, Stop, Continue, Drop off, Take what it carries, Home (its bed and chest), and Tools (see how worn each tool is).
 
 Owners also get: Name, Role, Who can give orders, and Dismiss.
 
@@ -72,7 +73,7 @@ Get one: pick **Get a Survey Stake** in a worker's menu, type **/crew:stake**, o
 
 Plan a dig
 1. **Face the way you want to dig** and tap the ground block where it should start.
-2. Pick **Plan a quarry**, **Plan a forest**, **Plan a field**, **Level this ground**, **Dig a trench or moat** or **Lay a path**, and set the size with the sliders. **Clear above** also takes off the hill or trees on top of a quarry. A Miner: the tap plans a **mine** (name and quota are on the next tap). Earthworks is on its own page.
+2. Pick **Plan a quarry**, **Plan a forest**, **Plan a field**, **Level this ground**, **Dig a trench or moat** or **Lay a path**, and set the size with the sliders. **Clear above** also takes off the hill or trees on top of a quarry. A Miner: the tap asks **Plan a mine** or **Scout this area**. Earthworks is on its own page.
 3. A **white outline** shows the plan while you hold the stake (flames point forward).
 4. Tap with the stake again (any block, or the air) and pick **Confirm**. The outline turns green.
 5. **Start it with** the linked worker right there, or later from its orders. A quarry asks where it drops off and what to bring back. A mine uses a chest at the entrance.
@@ -152,9 +153,19 @@ Branch mines still can't be ordered on their own. One a worker had already start
 
 A second Miner can share the same claim. One entrance, one shaft. The lead cuts the shaft and the trunk. The helper takes whole branches on the right. See **Teamwork**.
 
+## Scout and leftovers
+
+A **Miner** can **scout** a box you stake. Link the Miner, tap the ground, and pick **Scout this area** (or **Plan a mine**). It walks the box and tells you about **structures** (a spawner, rails, a geode, an ancient city) and **exposed ore**. Exposed means one face is in the air, and the Miner can see that face from the lane it is walking, within 8 blocks (12 for a Master). It cannot see through stone. It does not dig, and it does not open chests. One Miner scouts. A second cannot join.
+
+The box can be up to 48 by 48 and 16 blocks tall. The stake starts at 16 by 16 by 8. The outline shows it. **/crew:scout** takes the two corners.
+
+When a job leaves a block because no tool could break it, that spot is logged. Any worker whose job uses that tool, and who is carrying one that can break it, can pick **Collect leftovers** or use **/crew:collect**. A Miner can go back for obsidian a Digger had to leave, once the Miner has a diamond pick. It carries what it breaks. When it is full, it empties at the nearest deposit chest, or the last chest it used, and then goes on. With no chest at all, it stops and tells you it is full. A block it cannot reach is tried once more next time. After that it is marked unreachable and you are told once. A second worker who can break those blocks can help. Anything it still cannot break stays on the list.
+
+While a worker is on a job, the action bar shows how far along it is, for you and for the player who gave the order. Chat is for the start, the finish, and problems, not a note at every 10%.
+
 ## Teamwork
 
-Two workers of the same role can share one job you already staked: a quarry, earthworks, a forest, a field, or a prospect.
+Two workers of the same role can share one job you already staked: a quarry, earthworks, a forest, a field, or a prospect. Two workers who can break the blocks can also share a trip back for leftovers. A scout stays one Miner.
 
 Start it with the linked worker, the way you do now. On the confirm screen, **Start with Alice and a helper…** picks one idle worker of the same role. The linked worker leads.
 
@@ -176,7 +187,7 @@ Same rules as you: a stone pickaxe for iron, iron for diamonds, diamond for obsi
 
 Tools wear out. It **warns you at 10%** and switches tools when one breaks. Out of pickaxes? It takes what it dug to its drop-off chest and waits there. **Put a new one in that chest or its home chest** (it fetches it), or tap it holding one, and it goes back to work.
 
-If none of its tools can break a block (obsidian with an iron pickaxe), it **leaves it and digs around it**. Nothing is wasted.
+If none of its tools can break a block (obsidian with an iron pickaxe), it **leaves it and digs around it**, and logs the spot. A worker who can break it, with a tool that can, picks **Collect leftovers** to go back. Nothing is wasted.
 
 ## Torches
 
@@ -332,6 +343,8 @@ While it is on, the worker limit is lifted for the world. Skip to morning or nig
 - **/crew:leave <worker>**: take that worker off a shared job. The other keeps going
 - **/crew:continue <worker>**: pick its dig, forest, field, sifting, forge, or a Hauler's round back up
 - **/crew:smith <worker>**: set a Smith working at the forge you are looking at
+- **/crew:collect <worker> [job]**: go back for blocks that job left, once this worker has a tool that can break them
+- **/crew:scout <worker> <from> <to> [report]**: a Miner walks that box and reports structures, ores, or both. It does not dig
 - **/crew:forest <worker> <from> <to> [deposit]**: a Woodcutter keeps that forest
 - **/crew:field <worker> <from> <to> [deposit]**: a Farmer keeps that field
 - **/crew:flatten**, **/crew:fill**, **/crew:clearsite**, **/crew:trench**, **/crew:moat**, **/crew:terrace**: a Digger shapes that ground. **/crew:path** lays a path (two corners, or the one you staked)
@@ -354,4 +367,4 @@ While it is on, the worker limit is lifted for the world. Skip to morning or nig
 - It opens wooden doors and fence gates as it walks and shuts them behind it, even if you left them open. An iron door stays as it found it, and it only walks through when that door is already open.
 - It walks in a straight line when the way is clear, and it uses dirt paths, stone, and planks you build. It goes around crops, beds, and workstations when there's another way.
 - It never breaks doors, gates, trapdoors, chests with items in them, spawners or bedrock, and it leaves water and lava alone. It tells you about lava, spawners and diamonds it finds.
-- Its menu status shows the job, how far along it is, its energy, its home, and any blocks it had to leave.
+- Its menu status shows the job, how far along it is, its energy, its home, and any blocks it had to leave. The action bar shows the same progress while it works.

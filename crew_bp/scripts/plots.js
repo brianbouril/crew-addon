@@ -10,6 +10,7 @@ import { noteWork, speedFactor, wearStride } from "./character.js";
 import { claimWork, clearWatch, currentClaim, heldActions, markDone, otherHolds, rememberActions, sharedWatch, takeLoose } from "./team.js";
 import { floorV, fmt } from "./util.js";
 import { emit, holdTool } from "./workers.js";
+import { rememberSkip } from "./loose.js";
 
 /** @typedef {{x:number,y:number,z:number}} V3 */
 /** @typedef {{min: V3, max: V3}} Box */
@@ -336,6 +337,7 @@ function logSkip(rt, id, at, why) {
   const first = !st.skipCount[id];
   st.skipCount[id] = (st.skipCount[id] ?? 0) + 1;
   if (first) emit(rt.e, "skipped", { block: id, at: fmt(at), needs: why }, `left ${id.replace("minecraft:", "").replace(/_/g, " ")} at ${fmt(at)}: ${why}.`);
+  if (/needs an axe|needs a hoe|needs a pickaxe|better tool/.test(why)) rememberSkip(rt.e, id, at, why.replace(/^it /, ""));
 }
 
 /** @param {any} rt @param {import("@minecraft/server").Container} inv @param {V3} c */
