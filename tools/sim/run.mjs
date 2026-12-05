@@ -49,6 +49,7 @@ const steps = [
   ["sifter", ["sifter_test.mjs"]],
   ["smith", ["smith_test.mjs"]],
   ["hauler supplies", ["hauler_supplies_test.mjs"]],
+  ["hauler follows you", ["hauler_follow_test.mjs"]],
   ["dev mode", ["devmode_test.mjs"]],
   ["worker character", ["character_test.mjs"]],
   ["teamwork", ["teamwork_test.mjs"]],

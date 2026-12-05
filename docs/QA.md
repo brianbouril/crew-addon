@@ -58,6 +58,15 @@ server, which runs as SYSTEM: `C:\Windows\System32\config\systemprofile\AppData\
       does not set off again until Continue, Deliver supplies now, or Do a round now.
 - [ ] HS5. `/crew:supply <hauler>` and Deliver supplies now work for a Hauler. A Digger refuses them.
 
+**Hauler follows you (built with this branch, mock-tested; staging first)**
+
+- [ ] HF1. Follow me (or `/crew:follow`). The Hauler stays a few blocks behind you and turns to face you. Sprint away: it walks to catch up and does not teleport. A Digger refuses the order.
+- [ ] HF2. Tap the Hauler while holding cobblestone, food, or a tool. Those go in its cargo. A chest still goes to its depot supply. When the cargo is full it says so and keeps the stack in your hand. Stop following: the items are still on it. Take what it carries gives the food back.
+- [ ] HF3. While it follows, a morning round and a supply trip do not start. A round that was already going pauses, then continues after it stops following.
+- [ ] HF4. At dusk it goes to bed still carrying your items, and in the morning it is following you again. Tell it to follow at night: it stays up.
+- [ ] HF5. A second Hauler cannot join the follow. Each Hauler follows on its own order. Someone who cannot give the Hauler orders cannot be the one it follows.
+- [ ] HF6. Sprint more than 48 blocks away. It stops, says it lost you, and keeps what you handed it. Walk back within 12 blocks: it follows again. It does not teleport.
+
 **Smith (built with this branch, mock-tested; staging first)**
 - [ ] S1. Craft a forge (iron ingots around a furnace, three coal along the bottom). The icon has a
       black outline. Place it with coal in a chest on top and an empty chest underneath.

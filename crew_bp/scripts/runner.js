@@ -110,6 +110,11 @@ function glideAt(m, t) {
 /** @param {Entity} e @param {any} job */
 export function startJob(e, job) {
   const prev = getJSON(e, "crew:job", undefined);
+  // A night's rest keeps the follow bookmark. Any other job replaces it.
+  if (job.type !== "rest" && job.type !== "follow") {
+    e.setDynamicProperty("crew:followResume", undefined);
+    setJSON(e, "crew:followHold", undefined);
+  }
   // A new order replaces a shared job for this worker only. Night rest keeps the team.
   if (prev?.teamId && job?.type !== "rest" && job?.teamId !== prev.teamId) {
     const stPrev = active.get(e.id)?.st ?? getJSON(e, "crew:state", undefined);
@@ -157,7 +162,7 @@ export function startJob(e, job) {
 const isDig = (/** @type {any} */ job) => job?.type === "quarry" || job?.type === "branch_mine" || job?.type === "prospect" || isEarthJob(job);
 const isPlot = (/** @type {any} */ job) => job?.type === "forest" || job?.type === "field";
 const isWork = (/** @type {any} */ job) => isDig(job) || isPlot(job) || job?.type === "smith";
-const digName = (/** @type {any} */ job) => (isEarthJob(job) ? earthLabel(job.type) : job.type === "quarry" ? "quarry" : job.type === "prospect" ? "mine" : job.type === "branch_mine" ? "branch mine" : job.type === "smith" ? "forge" : job.type === "supply" ? "delivery" : job.type === "round" ? (/** @type {Record<string, string>} */ (SLOT_WORDS)[job.slot] ?? "round") : job.type);
+const digName = (/** @type {any} */ job) => (isEarthJob(job) ? earthLabel(job.type) : job.type === "quarry" ? "quarry" : job.type === "prospect" ? "mine" : job.type === "branch_mine" ? "branch mine" : job.type === "smith" ? "forge" : job.type === "supply" ? "delivery" : job.type === "follow" ? "follow" : job.type === "round" ? (/** @type {Record<string, string>} */ (SLOT_WORDS)[job.slot] ?? "round") : job.type);
 /** How far along a job is (0..1): dig or plot steps, or chests on a round. @param {any} job @param {any} st */
 const doneShare = (job, st) => (job.type === "supply" ? ((st.stops ?? []).length ? Math.min(1, (st.di ?? 0) / st.stops.length) : 0) : job.type === "round" ? (job.route?.length ? Math.min(1, (st.idx ?? 0) / job.route.length) : 0) : job.geom?.total ? (st.i ?? 0) / job.geom.total : 0);
 
@@ -197,6 +202,8 @@ export function stopJob(e, why, done = false) {
   else if (!done && !leaving && isPlot(job) && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
   if ((job?.type === "round" || job?.type === "supply") && !done && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
   if (job?.type === "smith" && !done && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
+  // Follow is not written here. Night keeps it on crew:followHold, so a round already in
+  // crew:paused (the one follow interrupted) is not replaced.
   const keepOn = keepDig || ((job?.type === "round" || job?.type === "supply") && !done) || (job?.type === "smith" && !done);
   if (job && why) emit(e, "stopped", { reason: why }, keepOn ? `${why} Pick Continue in my menu to pick the ${digName(job)} up where I left off.` : why);
   if (job?.type === "rest") {
@@ -229,6 +236,7 @@ export function stopJob(e, why, done = false) {
 export function pausedJob(e) {
   const saved = getJSON(e, "crew:paused", undefined);
   if (!saved?.job || !saved?.st) return undefined;
+  if (saved.job.type === "follow") return { name: "follow" };
   if (saved.job.type === "smith") return { name: "forge" };
   if (isPlot(saved.job)) return { name: saved.job.type === "forest" ? "forest" : "field" };
   return { name: digName(saved.job), pct: Math.floor(100 * doneShare(saved.job, saved.st)) };
@@ -259,7 +267,7 @@ export function resumeJob(e, quiet = false) {
   setJSON(e, "crew:paused", undefined);
   const job = { ...saved.job, tickingArea: false };
   const st = { ...saved.st, cool: 0, move: undefined, walkAfter: false, needTool: undefined, wait: undefined, blinks: 0, pause: 0, lastPos: undefined };
-  st.phase = job.type === "smith" ? "to_forge" : isEarthJob(job) ? "work" : isPlot(job) ? "scan" : job.type === "round" || job.type === "supply" ? "area" : job.type === "prospect" && !st.entranceDone ? "entrance" : st.i === 0 && !st.stand ? "travel_in" : "return";
+  st.phase = job.type === "follow" ? "follow" : job.type === "smith" ? "to_forge" : isEarthJob(job) ? "work" : isPlot(job) ? "scan" : job.type === "round" || job.type === "supply" ? "area" : job.type === "prospect" && !st.entranceDone ? "entrance" : st.i === 0 && !st.stand ? "travel_in" : "return";
   if (isEarthJob(job)) e.setDynamicProperty("crew:earthKick", true);
   setJSON(e, "crew:job", job);
   setJSON(e, "crew:state", st);
@@ -570,13 +578,14 @@ export function wakeUp(e) {
 export function startRest(e, reason) {
   const job = active.get(e.id)?.job ?? getJSON(e, "crew:job", undefined);
   const resume = isWork(job);
+  const followNap = job?.type === "follow";
   const home = getHome(e);
   startJob(e, { type: "rest", id: `rest${Date.now().toString(36)}`, by: { name: "routine", console: true }, reason });
   if (resume) e.setDynamicProperty("crew:autoResume", true);
   // Heading home before sunset: stay in bed until night (or until the clock jumps to morning).
   const rt = active.get(e.id);
   if (rt && reason === "night" && !isNight()) rt.st.holdForDusk = true;
-  const what = resume ? ` I'll pick the ${digName(job)} back up ${reason === "night" ? "in the morning" : "after a rest"}.` : "";
+  const what = resume || followNap ? ` I'll pick the ${digName(job)} back up ${reason === "night" ? "in the morning" : "after a rest"}.` : "";
   const where = home ? "heading home to sleep" : "sleeping right here (I have no home: set one by a bed for a proper rest)";
   emit(e, "rest", { reason, home: !!home }, reason === "night" ? `It's getting dark, so I'm ${where}.${what}` : `I'm worn out, so I'm ${where}.${what}`);
 }
@@ -666,6 +675,15 @@ function stepRest(rt) {
       e.setDynamicProperty("crew:autoResume", undefined);
       const paused = pausedJob(e);
       const morning = st.byHand ? `I'm up (energy ${Math.round(energy(e))}%).` : job.reason === "night" ? "Morning!" : "Rested.";
+      const followHold = e.getDynamicProperty("crew:followResume") ? getJSON(e, "crew:followHold", undefined) : undefined;
+      if (followHold?.target) {
+        e.setDynamicProperty("crew:followResume", undefined);
+        setJSON(e, "crew:followHold", undefined);
+        const who = followHold.target.name ?? "you";
+        emit(e, "woke", { energy: Math.round(energy(e)), follow: who }, `${morning} Back to following ${who}.`);
+        startJob(e, { type: "follow", id: `fol${Date.now().toString(36)}`, by: followHold.by ?? { name: "routine", console: true }, target: followHold.target, teamId: followHold.teamId });
+        return;
+      }
       if (st.byHand && !(auto && paused)) {
         emit(e, "woke", { energy: Math.round(energy(e)), took, by_hand: true }, `${morning}${took ? ` Took ${took} from home.` : ""}`);
         stopJob(e, undefined);
@@ -1994,11 +2012,14 @@ function feetOk(dim, pos) {
  * `beside`: the goal is a chest or barrel to stand next to, never on top of.
  * `noShortcut`: if there's no way there on foot, give up ("failed") instead of teleporting.
  * `toStand`: the goal is a known dig stand. Path straight there. Trips stay on villager costs.
- * @param {Runtime} rt @param {V3} goal @param {number} reach @param {boolean} [beside] @param {boolean} [noShortcut] @param {boolean} [toStand]
+ * `smooth`: with `noShortcut`, still use the villager path (diagonals, roads, a straight glide) and do not blink.
+ * @param {Runtime} rt @param {V3} goal @param {number} reach @param {boolean} [beside] @param {boolean} [noShortcut] @param {boolean} [toStand] @param {boolean} [smooth]
  * @returns {"moving" | "arrived" | "failed"}
  */
-function walkTo(rt, goal, reach, beside = false, noShortcut = false, toStand = false) {
-  const direct = !!toStand || !!noShortcut;
+function walkTo(rt, goal, reach, beside = false, noShortcut = false, toStand = false, smooth = false) {
+  // noShortcut on its own stays cardinal (a dig stand must not glide across the hole).
+  // smooth keeps the no-blink rule and still uses the villager path: diagonals, roads, a straight glide.
+  const direct = !smooth && (!!toStand || !!noShortcut);
   const e = rt.e;
   const dim = e.dimension;
   if (!rt.walk || !sameV(rt.walk.goal, goal) || rt.walk.reach !== reach) {

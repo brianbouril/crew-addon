@@ -558,13 +558,13 @@ export function inTimeForGather(e, at) {
   return true;
 }
 
-const HAUL_TYPES = new Set(["round", "haul", "tidy"]);
+const HAUL_TYPES = new Set(["round", "haul", "tidy", "supply", "follow"]);
 const PLAYER_TYPES = new Set(["come", "drop_off"]);
 const SOCIAL_TYPES = new Set(["break", "gather", "stroll", "rest"]);
 
 /**
  * What the routine should start, or none. The runner performs it.
- * A Hauler is always none here: rounds, including the midday round, are not paused.
+ * A Hauler is always none here: rounds, supply, and follow are not paused for the break.
  * come and drop_off finish. A worker too far from the bell skips the gathering.
  * @param {Entity} e @param {any} job
  * @returns {{action: "none"} | {action: "break", spot: string, at?: V3} | {action: "gather", at: V3, label: string} | {action: "home"} | {action: "stroll", at: V3}}

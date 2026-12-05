@@ -5,6 +5,7 @@ turns it into that version's section.
 
 ## Unreleased
 
+- **Hauler follows you.** Tell a Hauler to follow you, like a tamed wolf. It stays about 3 blocks back and only follows someone who can already give it orders. It walks to catch up and never teleports. If it falls more than 48 blocks behind, or it cannot get closer for about half a minute, it waits until you are close again. Hand it items and they stay in its cargo until you take them or drop them off. Chests you hand it are still for the depot. While it follows, it skips its rounds. If a worker is out of tools or torches, it tells you once and stays with you. At dusk it sleeps and follows again in the morning. Follow is one Hauler at a time. Menu: Follow me. Command: `/crew:follow`.
 - **Teamwork.** Two workers of the same role can share one staked job: a quarry, earthworks (flatten, fill, a build site, a trench, a moat, a terrace, or a path), a prospecting claim, a forest, or a field. Start it with the linked worker as you do now, then add one helper from the confirm screen or from Add a helper on that worker's menu. They split the work and keep going if one of them stops or runs out of tools. At night they both go home and pick it up together in the morning. `/crew:join`, `/crew:leave`.
 - **Digger earthworks.** With the Survey Stake, Level this ground (flatten, fill holes,
   clear a build site, or terrace a hillside), Dig a trench or moat, or Lay a path. The

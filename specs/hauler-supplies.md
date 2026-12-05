@@ -74,7 +74,7 @@ smith jobs; those roles still refuse `haul`, the round orders, and `supply`); co
 drop off and go home stay open to every role.
 
 ## Out of scope
-- Hauler follows a player (roadmap, Brian Nov 16): a separate later spec.
+- Hauler follows a player (Brian, Nov 16): `specs/hauler-follow.md`.
 - Teamwork between two Haulers, and the depot as a building (Builder).
 - Catch-up for a Hauler that was unloaded far away.
 - Changing how collection rounds sort and which chests they visit, except the urgent detour

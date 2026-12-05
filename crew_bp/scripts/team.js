@@ -239,6 +239,7 @@ export function cloneJob(src, id, teamId) {
     supplies: src.supplies,
     where: src.where,
     who: src.who,
+    target: src.target,
     pickCap: src.pickCap,
     safe: src.safe,
     signAt: src.signAt,

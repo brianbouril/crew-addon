@@ -2,6 +2,7 @@
 // settlement's diggers drop off to the depot, a marked area where it sets up chests and sorts
 // everything into them. It never digs. Three rounds a day on a fixed route (plus an extra trip when a
 // drop-off chest is nearly full), tidying the depot in between; it sleeps and tires like the others.
+// specs/hauler-follow.md: follow a player like a tamed wolf and carry what they hand it.
 //
 // The engine (runner.js) owns walking and the job lifecycle; it calls stepHaul for the Hauler's job
 // types and haulerIdle once a second for an idle Hauler, passing its helpers in (no import cycle).
@@ -9,10 +10,10 @@
 // Saved: on the settlement, the depot (settlement.js setDepot/saveDepotUnits); on the Hauler,
 // crew:pickups (stake pickup points), crew:rounds (rounds done today), crew:haulOff (stopped by a
 // player: no rounds by itself until Continue), and the round itself in crew:job / crew:state.
-import { BlockPermutation, world } from "@minecraft/server";
+import { BlockPermutation, system, world } from "@minecraft/server";
 import { CARGO_END, HAUL_SLOTS, KIT_SLOTS, SUPPLY_FIRST, addToKit, isGear, isHaulerBuild, roleKinds, stash, toolInfo } from "./tools.js";
 import { cargoLimit, noteWork, speedFactor, supplyFrom } from "./character.js";
-import { DAWN, DRAIN_PER_BLOCK, DUSK, EXHAUSTED, FOOD, PACKED_FOOD, PACKED_TORCHES, TIRED, eatOne, energy, isFood, isNight, setEnergy } from "./life.js";
+import { DAWN, DRAIN_PER_BLOCK, DUSK, EXHAUSTED, FOOD, PACKED_FOOD, PACKED_TORCHES, TIRED, eatOne, energy, isFood, isNight, isSupply, setEnergy } from "./life.js";
 import { dist, floorV, fmt, getJSON, onlinePlayer, setJSON, tell } from "./util.js";
 import { emit, loadedWorkers, meta, roleOf } from "./workers.js";
 import { getPlaces } from "./store.js";
@@ -37,8 +38,16 @@ export const DEPOT_DEFAULT = { width: 5, length: 7 }; // holds 16 chests
 const RETRY_AREA = 1200; // a minute
 const RETRY_FULL = 100; // ticks (5 s) between checks for room while the depot is full
 const SLOW_LOADED = 1.3; // walks this much slower with all 18 slots full
-/** Seconds it stays put after a player called it somewhere (Come here, Go home, Drop off), before going back to its rounds. */
+/** Seconds it stays put after a player called it somewhere (Come here, Go home, Drop off, or it stopped following), before going back to its rounds. */
 export const HOLD_AFTER_ORDER = 60;
+/** Stand this close to the player it is following. */
+export const FOLLOW_NEAR = 3;
+/** Past this, catch-up aims straight at the player. Closer than this, the villager path is used. Coming back inside this ends a give-up wait. */
+export const FOLLOW_CATCH = 12;
+/** Farther than this, it stops and waits. It does not keep chasing. */
+export const FOLLOW_GIVE = 48;
+/** Ticks without getting closer before it gives up. About 30 seconds. */
+export const FOLLOW_STALL = 600;
 
 /**
  * @typedef {import("@minecraft/server").Entity} Entity
@@ -47,7 +56,7 @@ export const HOLD_AFTER_ORDER = 60;
  * @typedef {{dim: string, x: number, y: number, z: number, label: string}} Spot
  * @typedef {import("./settlement.js").Depot} Depot
  * @typedef {import("./settlement.js").DepotUnit} DepotUnit
- * @typedef {{walkTo: (rt: any, goal: V3, reach: number, beside?: boolean, noShortcut?: boolean) => "moving"|"arrived"|"failed", stopJob: (e: Entity, why: string | undefined, done?: boolean) => void, startRest: (e: Entity, reason: "night"|"tired") => void, startJob: (e: Entity, job: any) => void, resumeJob: (e: Entity) => any}} Ctx
+ * @typedef {{walkTo: (rt: any, goal: V3, reach: number, beside?: boolean, noShortcut?: boolean, toStand?: boolean, smooth?: boolean) => "moving"|"arrived"|"failed", stopJob: (e: Entity, why: string | undefined, done?: boolean) => void, startRest: (e: Entity, reason: "night"|"tired") => void, startJob: (e: Entity, job: any) => void, resumeJob: (e: Entity) => any}} Ctx
  */
 
 const testFast = () => /** @type {any} */ (globalThis).crewTestFast === true;
@@ -59,7 +68,7 @@ export const loadTicks = (stacks) => pace(10 + 10 * Math.max(0, stacks));
 export const drainPerBlock = (fill) => DRAIN_PER_BLOCK * 0.5 * (1 + 0.5 * Math.max(0, Math.min(1, fill)));
 
 export const isHauler = (/** @type {Entity} */ e) => roleOf(e) === "Hauler";
-export const HAUL_JOBS = ["round", "haul", "tidy", "supply"];
+export const HAUL_JOBS = ["round", "haul", "tidy", "supply", "follow"];
 /** A worker is low under this many torches or this much food (Brian, Nov 28). Top up uses the morning restock amounts. */
 export const LOW_TORCHES = 16;
 export const LOW_FOOD = 2;
@@ -235,6 +244,71 @@ export const cargoUsed = (e) => {
   const inv = invOf(e);
   return inv ? cargo(inv, e).length : 0;
 };
+/**
+ * The player handed this stack over. It goes in the cargo slots, never the kit and never the
+ * chest supply. Chests stay on the depot-supply path. A stack that fits counts as delivered.
+ * @param {Entity} e @param {import("@minecraft/server").ItemStack} item
+ * @returns {import("@minecraft/server").ItemStack | undefined} what didn't fit
+ */
+export function acceptCargo(e, item) {
+  const inv = invOf(e);
+  if (!inv || !item || item.typeId === CHEST) return item;
+  const before = cargo(inv, e).length;
+  const left = toCargo(inv, item, e);
+  const took = item.amount - (left?.amount ?? 0);
+  if (took > 0) {
+    noteWork(e, "delivered", Math.max(1, cargo(inv, e).length - before));
+    addHanded(e, item.typeId, took);
+  }
+  showLoad(e);
+  return left;
+}
+/**
+ * A handed stack was already scored. Drop that much off the balance when it leaves cargo
+ * without being stored (the player took it back). @param {Entity} e @param {string} typeId @param {number} amount
+ */
+export function forgetHanded(e, typeId, amount) {
+  takeHanded(e, typeId, amount);
+}
+const HANDED = "crew:handed";
+/** @param {Entity} e @returns {Record<string, number>} */
+function handedOf(e) {
+  const h = getJSON(e, HANDED, {});
+  return h && typeof h === "object" ? h : {};
+}
+/** @param {Entity} e @param {string} typeId @param {number} n */
+function addHanded(e, typeId, n) {
+  if (n <= 0) return;
+  const h = handedOf(e);
+  h[typeId] = (h[typeId] ?? 0) + n;
+  setJSON(e, HANDED, h);
+}
+/**
+ * Uses up handed items of this kind. True when the whole amount was already scored at hand-off.
+ * @param {Entity} e @param {string} typeId @param {number} amount
+ */
+function takeHanded(e, typeId, amount) {
+  if (amount <= 0) return false;
+  const h = handedOf(e);
+  const have = h[typeId] ?? 0;
+  if (have <= 0) return false;
+  const used = Math.min(have, amount);
+  if (used >= have) delete h[typeId];
+  else h[typeId] = have - used;
+  setJSON(e, HANDED, Object.keys(h).length ? h : undefined);
+  return used >= amount;
+}
+/**
+ * Something the player can take back. A Hauler's cargo slots count even when the stack is food
+ * or torches. Supply-slot food and chests stay (keepsItem). Other roles still keep torches and food.
+ * @param {Entity} e @param {number} slot @param {import("@minecraft/server").ItemStack} item
+ */
+export function isCarried(e, slot, item) {
+  if (!item || keepsItem(e, slot, item)) return false;
+  if (isHauler(e) && slot >= KIT_SLOTS && slot < supplyFrom(e)) return true;
+  if (isSupply(item.typeId)) return false;
+  return true;
+}
 /** Adds to the cargo slots only. Returns what didn't fit. @param {Container} inv @param {import("@minecraft/server").ItemStack} item @param {Entity} [who] */
 const toCargo = (inv, item, who) => stash(inv, item, KIT_SLOTS, who ? KIT_SLOTS + cargoLimit(who) : CARGO_END);
 /**
@@ -461,8 +535,10 @@ export function haulerIdle(e, ctx) {
   const d = s?.depot;
   if (!d || d.dim !== e.dimension.id) return;
   if (energy(e) < EXHAUSTED) return ctx.startRest(e, "tired");
-  // a round that was interrupted (an order, a restart in the middle of an order) carries on
+  // a round that was interrupted (an order, a restart in the middle of an order) carries on.
+  // A paused follow waits for Continue. A round must not start over it.
   const pausedType = getJSON(e, "crew:paused", undefined)?.job?.type;
+  if (pausedType === "follow") return;
   if (pausedType === "round" || pausedType === "supply") {
     ctx.resumeJob(e);
     return;
@@ -546,7 +622,145 @@ export function stepHaul(rt, ctx) {
   if (job.type === "round") return stepRound(rt, ctx, inv);
   if (job.type === "haul") return stepHaulJob(rt, ctx, inv);
   if (job.type === "supply") return stepSupply(rt, ctx, inv);
+  if (job.type === "follow") return stepFollow(rt, ctx);
   return stepTidy(rt, ctx);
+}
+
+/**
+ * Night or exhaustion pauses the follow and sends it to bed. The player it was following is kept
+ * on crew:followHold so the morning (or the rest) picks the same person up. A round already saved
+ * on crew:paused is left there.
+ * @param {any} rt @param {Ctx} ctx @param {"night" | "tired"} why
+ */
+function restFromFollow(rt, ctx, why) {
+  const { e, job } = rt;
+  setJSON(e, "crew:followHold", { target: job.target, teamId: job.teamId, by: job.by });
+  e.setDynamicProperty("crew:followResume", true);
+  ctx.startRest(e, why);
+}
+
+/**
+ * Follow a player the way a tamed wolf does: stand a few blocks off, walk the villager path when
+ * they are close, and aim straight when they are far. Past 48 blocks, or with no progress for
+ * about 30 seconds, it waits until they are within 12. Never blink.
+ * @param {any} rt @param {Ctx} ctx
+ */
+/** One chat line to the player being followed. @param {Entity} e @param {any} job @param {string} text @param {Record<string, unknown>} [data] */
+function tellTarget(e, job, text, data) {
+  const m = meta(e);
+  console.log(`[Crew-Event] ${JSON.stringify({ type: "follow_urgent", worker: m.name, owner: m.ownerName, ...data })}`);
+  const p = job.target ? onlinePlayer(job.target) : undefined;
+  if (p) tell(p, `§b${m.name}§r: ${text}`);
+}
+/** Says once, to the player being followed, which worker is out of tools or torches. @param {any} rt */
+function mentionUrgent(rt) {
+  const { e, job, st } = rt;
+  if ((st.urgentIn = (st.urgentIn ?? 0) - 1) > 0) return;
+  st.urgentIn = 20;
+  const key = urgentKey(e);
+  const told = e.getDynamicProperty("crew:followUrgent");
+  if (!key) {
+    if (told) e.setDynamicProperty("crew:followUrgent", undefined);
+    return;
+  }
+  if (key === told) return;
+  e.setDynamicProperty("crew:followUrgent", key);
+  const bits = urgentWorkers(e).map((n) => {
+    /** @type {string[]} */
+    const need = [];
+    if (n.outTools) need.push(`a ${n.kind}`);
+    if (n.outTorches) need.push("torches");
+    return `${n.name} needs ${need.join(" and ")}`;
+  });
+  tellTarget(e, job, `${bits.join(". ")}. I'm staying with you.`, { need: key });
+}
+/** Stop chasing and wait. Still following, cargo untouched. @param {any} rt @param {string} who @param {string} text */
+function giveUpFollow(rt, who, text) {
+  const { e, st } = rt;
+  rt.walk = undefined;
+  e.setProperty("crew:anim", 0);
+  st.gaveUp = true;
+  st.lost = true;
+  st.catching = false;
+  if (!st.toldLost) {
+    st.toldLost = true;
+    emit(e, "follow_lost", { who }, text);
+  }
+}
+function stepFollow(rt, ctx) {
+  const { e, job, st } = rt;
+  const why = stopping(e);
+  if (why) {
+    restFromFollow(rt, ctx, why);
+    return;
+  }
+  mentionUrgent(rt);
+  const target = job.target;
+  const p = target ? onlinePlayer(target) : undefined;
+  const who = target?.name ?? "you";
+  if (!p || p.dimension.id !== e.dimension.id) {
+    giveUpFollow(rt, who, `I can't see ${who} from here. I'll wait, and follow again when I can.`);
+    return;
+  }
+  const here = floorV(p.location);
+  const gap = dist(e.location, p.location);
+  if (st.gaveUp) {
+    if (gap > FOLLOW_CATCH) {
+      rt.walk = undefined;
+      e.setProperty("crew:anim", 0);
+      st.lost = true;
+      st.catching = false;
+      return;
+    }
+    st.gaveUp = false;
+    st.lost = false;
+    st.toldLost = false;
+    st.bestGap = gap;
+    st.progressTick = system.currentTick;
+  }
+  const reach = FOLLOW_NEAR;
+  if (gap <= reach) {
+    st.bestGap = gap;
+    st.progressTick = system.currentTick;
+    st.lost = false;
+    rt.walk = undefined;
+    e.setProperty("crew:anim", 0);
+    st.catching = false;
+    st.toldCatch = false;
+    try {
+      e.teleport(e.location, { facingLocation: p.location });
+    } catch {
+      /* cosmetic */
+    }
+    if (!st.greeted) {
+      st.greeted = true;
+      emit(e, "follow_near", { who: p.name }, `following ${p.name}. Hand me what you want carried.`);
+    }
+    return;
+  }
+  if (st.bestGap === undefined || gap < st.bestGap - 0.25) {
+    st.bestGap = gap;
+    st.progressTick = system.currentTick;
+  }
+  const stalled = system.currentTick - (st.progressTick ?? system.currentTick) >= FOLLOW_STALL;
+  if (gap > FOLLOW_GIVE || stalled) {
+    giveUpFollow(rt, who, `I lost you, ${who}. I'll wait here.`);
+    return;
+  }
+  st.lost = false;
+  st.catching = gap > FOLLOW_CATCH;
+  if (st.catching && !st.toldCatch) {
+    st.toldCatch = true;
+    emit(e, "follow_catch", { who: p.name }, `catching up to ${p.name}.`);
+  }
+  if (!st.catching) st.toldCatch = false;
+  if (!st.goal || dist(st.goal, here) > 2) {
+    st.goal = here;
+    rt.walk = undefined;
+  }
+  // Close: roads and a straight glide. Far: aim straight. The last two flags are no-blink, then smooth.
+  ctx.walkTo(rt, st.goal, reach, false, true, st.catching, !st.catching);
+  e.setProperty("crew:anim", rt.walk?.path ? 1 : 0);
 }
 
 /**
@@ -910,10 +1124,10 @@ function storeStep(rt, ctx, inv, d, done) {
         st.needChests = false;
         st.toldChests = false;
       }
-      const n = putInto(rt, inv, d, unit, t.item);
-      st.stored = (st.stored ?? 0) + n;
-      if (n) noteWork(e, "delivered", n);
-      st.pause = loadTicks(n);
+      const moved = putInto(rt, inv, d, unit, t.item);
+      st.stored = (st.stored ?? 0) + moved.n;
+      if (moved.scored) noteWork(e, "delivered", moved.scored);
+      st.pause = loadTicks(moved.n);
       st.target = undefined;
       st.phase = "store";
       return;
@@ -989,13 +1203,15 @@ function storeStep(rt, ctx, inv, d, done) {
 
 /**
  * Puts every cargo stack of the unit's kind into it, plus the kind it came here for when that's
- * sharing the chest (no chest of its own). Returns the stacks moved.
+ * sharing the chest (no chest of its own). `n` is stacks moved. `scored` skips stacks the player
+ * handed over: those already counted when they were handed.
  * @param {any} rt @param {Container} inv @param {Depot} d @param {number} unitIdx @param {string} forKind
+ * @returns {{n: number, scored: number}}
  */
 function putInto(rt, inv, d, unitIdx, forKind) {
   const u = d.units[unitIdx];
-  if (!u) return 0;
-  let n = 0;
+  if (!u) return { n: 0, scored: 0 };
+  let n = 0, scored = 0;
   for (const { slot, item } of cargo(inv, rt.e)) {
     if (item.typeId !== u.kind && item.typeId !== forKind) continue;
     let left = item;
@@ -1005,11 +1221,13 @@ function putInto(rt, inv, d, unitIdx, forKind) {
       left = ct.addItem(left);
     }
     if (left && left.amount === item.amount) continue;
+    const movedAmt = item.amount - (left?.amount ?? 0);
     inv.setItem(slot, left);
     n++;
+    if (!takeHanded(rt.e, item.typeId, movedAmt)) scored++;
   }
   if (n) for (const c of u.cells) noteChestUse(d.dim, c);
-  return n;
+  return { n, scored };
 }
 
 /** Forgets depot chests that aren't there any more (a player broke one). @param {any} rt @param {Depot} d */
@@ -2085,6 +2303,12 @@ function stepSupply(rt, ctx, inv) {
 // ---------- status ----------
 /** Words for the status line and the roster. @param {Entity} e @param {any} job @param {any} st */
 export function haulStatus(e, job, st) {
+  if (job.type === "follow") {
+    const who = job.target?.name ?? "you";
+    if (st?.lost) return `Waiting for ${who}`;
+    if (st?.catching) return `Catching up to ${who}`;
+    return `Following ${who}`;
+  }
   if (job.type === "tidy") return st?.phase === "to_depot" ? "Going back to the depot" : "Tidying the depot";
   if (job.type === "haul") return `Hauling from ${job.from.label} to ${job.to.label}`;
   if (job.type === "supply") {

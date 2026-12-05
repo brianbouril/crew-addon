@@ -224,6 +224,14 @@ export const JOBS = {
     description: "Hauler only. Deliver supplies now: torches, food and one spare tool from the depot (then other settlement storage, and new tools from the Smith's chest) straight into workers who are running low. Worn tools go back to the Smith. Never a home chest.",
     params: {},
   },
+  follow: {
+    roles: ["Hauler"],
+    description: "Hauler only. Follow a player who can already give it orders, like a tamed wolf, and carry what they hand it. Stays 3 blocks back. Within 12 blocks it uses the path; past that it aims straight. Past 48 blocks, or if it cannot get closer for about 30 seconds, it waits until they are within 12 again. It never teleports. An urgent supply need is said once in chat and does not end the follow. Rounds wait until it stops following. At dusk it sleeps and follows again in the morning, unless the follow was ordered at night.",
+    params: {
+      player: { type: "string", description: "Who to follow. Defaults to the player who gave the order. Required from the console." },
+      end: { type: "bool", description: "Stop following. What it was handed stays in its cargo." },
+    },
+  },
   round: {
     roles: ["Hauler"],
     hidden: true, // the routine starts rounds; players use haul_now
@@ -251,7 +259,7 @@ export const JOBS = {
     },
   },
   join: {
-    description: "Join the shareable job of another worker of the same role (a quarry, earthworks, a forest, a field, or a prospect). The team cap is 2. The named worker is the helper.",
+    description: "Join the shareable job of another worker of the same role (a quarry, earthworks, a forest, a field, or a prospect). The team cap is 2. The named worker is the helper. Following a player is not a shared job.",
     params: {
       lead: { type: "string", description: "Name of the worker already on the job. Defaults to the worker the Survey Stake is linked to." },
     },
@@ -275,7 +283,7 @@ export function roleRefusal(name, role, jobName) {
   const who = JOBS[jobName]?.roles?.[0] ?? "other";
   const tool = { Digger: "a shovel", Miner: "a pickaxe", Woodcutter: "an axe", Farmer: "a hoe", Hauler: "a bundle and leather boots", Sifter: "a sieve", Smith: "an anvil" }[who] ?? "the right tool";
   const earthWhat = { flatten: "Flattening is", fill: "Filling holes is", clear_site: "Clearing a build site is", trench: "Trenches are", moat: "Moats are", terrace: "Terracing is", path: "Laying a path is" };
-  const what = earthWhat[jobName] ?? (jobName === "quarry" ? "Quarries are" : jobName === "branch_mine" ? "Branch mines are" : jobName === "prospect" ? "Prospecting is" : jobName === "forest" ? "Forests are" : jobName === "field" ? "Fields are" : jobName === "sift" ? "Sifting is" : jobName === "smith" ? "The forge is" : jobName === "supply" ? "Delivering supplies is" : jobName === "haul_now" || jobName === "round" ? "Rounds are" : `'${jobName}' is`);
+  const what = earthWhat[jobName] ?? (jobName === "quarry" ? "Quarries are" : jobName === "branch_mine" ? "Branch mines are" : jobName === "prospect" ? "Prospecting is" : jobName === "forest" ? "Forests are" : jobName === "field" ? "Fields are" : jobName === "sift" ? "Sifting is" : jobName === "smith" ? "The forge is" : jobName === "supply" ? "Delivering supplies is" : jobName === "follow" ? "Following a player is" : jobName === "haul_now" || jobName === "round" ? "Rounds are" : `'${jobName}' is`);
   // a Hauler's role comes from its build, so neither side can switch to or from it in the menu
   const change = who === "Hauler" || role === "Hauler" ? "" : `, or change ${name}'s role in its menu`;
   return `${name} is a ${role}. ${what} a ${who}'s job: build a ${who} (put ${tool} in the barrel first)${change}.`;

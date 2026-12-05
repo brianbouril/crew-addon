@@ -321,6 +321,14 @@ export function registerCommands(reg) {
     (by, worker) => order(by, { worker, job: "haul_now", params: {} }));
   cmd(reg, { name: "crew:supply", description: "Hauler: deliver torches, food and a spare tool to workers who are running low.", permissionLevel: ANY, mandatoryParameters: [{ name: "worker", type: T.String }] },
     (by, worker) => order(by, { worker, job: "supply", params: {} }));
+  cmd(reg, { name: "crew:follow", description: "Hauler: follow you like a tamed wolf and carry what you hand it. Say stop to end it.", permissionLevel: ANY,
+    mandatoryParameters: [{ name: "worker", type: T.String }],
+    optionalParameters: [{ name: "player", type: T.String }] },
+    (by, worker, player) => {
+      const name = String(player ?? "").trim();
+      if (name.toLowerCase() === "stop") return order(by, { worker, job: "follow", params: { end: true } });
+      order(by, { worker, job: "follow", params: name ? { player: name } : {} });
+    });
 
   cmd(reg, { name: "crew:allow", description: "Let another player give orders to your worker.", permissionLevel: ANY,
     mandatoryParameters: [{ name: "worker", type: T.String }, { name: "player", type: T.PlayerSelector }] },
