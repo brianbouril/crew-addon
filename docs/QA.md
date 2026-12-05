@@ -22,12 +22,14 @@ server, which runs as SYSTEM: `C:\Windows\System32\config\systemprofile\AppData\
 ## Next release (0.4.1, unreleased)
 
 **Loose ends** (feat/loose-ends; mock-tested, needs a playtest)
-- [ ] LE1. Quarry a spot that contains obsidian while the Digger has only an iron pick. It leaves the obsidian and says so. Give it a diamond pick and pick Collect leftovers (or `/crew:collect`). It walks back, breaks the obsidian, and the drop is in the last chest. A Miner is refused, and the message names the Digger.
-- [ ] LE2. Link a Miner, tap the ground, pick Scout this area, confirm a small box that has a spawner and a diamond with a face in the air, plus a diamond sealed in stone. The Miner walks the outline and names the spawner and the exposed diamond. The sealed diamond is not named. No block in the box changes.
-- [ ] LE3. While the quarry or the scout runs, the action bar names the worker and how far along the job is. The 10% lines still appear in chat.
-- [ ] LE4. Start a collect or a scout by day, then let night fall before it finishes. The worker sleeps and picks the same job up in the morning.
-- [ ] LE5. Add a second worker of the same role to a leftover list or a scout. They take different blocks or different lanes. A third worker is refused. A Digger cannot join a scout.
-- [ ] LE6. `/crew:scout` with a box bigger than 64 by 64, or taller than 16, is refused and names the limit.
+- [ ] LE1. Quarry a spot that contains obsidian while the Digger has only an iron pick. It leaves the obsidian and says so. Give a Miner a diamond pick and pick Collect leftovers (or `/crew:collect`). It walks back and the obsidian is in its inventory, not dropped in a chest yet. An iron pick is still refused. A Woodcutter is refused even with a diamond pick in the barrel.
+- [ ] LE2. Link a Miner, tap the ground, and see Plan a mine and Scout this area. Scout a small box that has a spawner and a diamond with a face in the air, plus a diamond sealed in stone. The Miner names the spawner and the exposed diamond, and not the sealed one. No block in the box changes. A second Miner cannot join.
+- [ ] LE3. While the quarry or the scout runs, the action bar names the worker and how far along the job is, for you and for whoever gave the order. Chat does not add a line at every 10%. The start, the finish, and a problem still show in chat.
+- [ ] LE4. Start a collect or a scout by day, then let night fall before it finishes. The worker sleeps and picks the same job up in the morning. The same pause happens at the midday break and on the walk home.
+- [ ] LE5. Two workers who can break the leftovers share one list and take different blocks. A third is refused. A scout stays one Miner.
+- [ ] LE6. `/crew:scout` with a box bigger than 48 by 48, or taller than 16, is refused and names the limit. 16 by 16 by 8 is what the stake offers first.
+- [ ] LE7. Fill a collector's inventory, with a home chest close by and an older deposit chest farther off. It empties at the close chest, then goes back for the block. Take both chests away, fill it again, and it stops and tells you it is full.
+- [ ] LE8. Wall a leftover block in so the worker cannot stand next to it. The first trip says it will try once more. The next trip marks it unreachable and tells you once. A third trip does not try it again.
 
 **Teamwork** (feat/teamwork; mock-tested, needs a playtest)
 - [ ] TW1. Confirm a small quarry with a linked Digger. Use "Start with Alice and a helper…" and pick a second idle Digger. Both walk in and dig different blocks. The status on either names both and shows one shared percent. The pit finishes with no undug cell and no two workers on the same block.

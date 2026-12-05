@@ -155,17 +155,17 @@ A second Miner can share the same claim. One entrance, one shaft. The lead cuts 
 
 ## Scout and leftovers
 
-A **Miner** can **scout** a box you stake. Link the Miner, tap the ground, and pick **Scout this area**. It walks the box and tells you about **structures** (a spawner, rails, a geode, an ancient city) and **exposed ore**. Exposed means a face is in the air and the Miner can see it. Ore inside stone stays hidden. It does not dig, and it does not open chests.
+A **Miner** can **scout** a box you stake. Link the Miner, tap the ground, and pick **Scout this area** (or **Plan a mine**). It walks the box and tells you about **structures** (a spawner, rails, a geode, an ancient city) and **exposed ore**. Exposed means one face is in the air, and the Miner can see that face from the lane it is walking, within 8 blocks (12 for a Master). It cannot see through stone. It does not dig, and it does not open chests. One Miner scouts. A second cannot join.
 
-The box can be up to 64 by 64 and 16 blocks tall. The outline shows it. **/crew:scout** takes the two corners. A second Miner can share the walk.
+The box can be up to 48 by 48 and 16 blocks tall. The stake starts at 16 by 16 by 8. The outline shows it. **/crew:scout** takes the two corners.
 
-When a job leaves a block because no tool could break it, that spot is logged. Give the worker a tool that can break it, then pick **Collect leftovers** or use **/crew:collect**. The same role goes back: a Digger's leftovers stay a Digger's job. It walks to each block, breaks it, and drops the items at the last chest it used. Anything it still cannot break stays on the list.
+When a job leaves a block because no tool could break it, that spot is logged. Any worker whose job uses that tool, and who is carrying one that can break it, can pick **Collect leftovers** or use **/crew:collect**. A Miner can go back for obsidian a Digger had to leave, once the Miner has a diamond pick. It carries what it breaks. When it is full, it empties at the nearest deposit chest, or the last chest it used, and then goes on. With no chest at all, it stops and tells you it is full. A block it cannot reach is tried once more next time. After that it is marked unreachable and you are told once. A second worker who can break those blocks can help. Anything it still cannot break stays on the list.
 
-While a worker is on a job, the action bar shows how far along it is, for you and for the player who gave the order. The chat notes at each 10% stay as they were.
+While a worker is on a job, the action bar shows how far along it is, for you and for the player who gave the order. Chat is for the start, the finish, and problems, not a note at every 10%.
 
 ## Teamwork
 
-Two workers of the same role can share one job you already staked: a quarry, earthworks, a forest, a field, a prospect, a scout, or a trip back for leftover blocks.
+Two workers of the same role can share one job you already staked: a quarry, earthworks, a forest, a field, or a prospect. Two workers who can break the blocks can also share a trip back for leftovers. A scout stays one Miner.
 
 Start it with the linked worker, the way you do now. On the confirm screen, **Start with Alice and a helper…** picks one idle worker of the same role. The linked worker leads.
 
@@ -187,7 +187,7 @@ Same rules as you: a stone pickaxe for iron, iron for diamonds, diamond for obsi
 
 Tools wear out. It **warns you at 10%** and switches tools when one breaks. Out of pickaxes? It takes what it dug to its drop-off chest and waits there. **Put a new one in that chest or its home chest** (it fetches it), or tap it holding one, and it goes back to work.
 
-If none of its tools can break a block (obsidian with an iron pickaxe), it **leaves it and digs around it**, and logs the spot. Give it a better tool and pick **Collect leftovers** to go back. Nothing is wasted.
+If none of its tools can break a block (obsidian with an iron pickaxe), it **leaves it and digs around it**, and logs the spot. A worker who can break it, with a tool that can, picks **Collect leftovers** to go back. Nothing is wasted.
 
 ## Torches
 

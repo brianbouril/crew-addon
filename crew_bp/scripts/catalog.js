@@ -14,7 +14,7 @@ export const QUOTA_ORES = ["coal", "copper", "iron", "gold", "redstone", "lapis"
 export const PLOT_MAX = 64;
 export const PLOT_HEIGHT = 48;
 /** A scout box: footprint, and how tall the look is, measured upward from the lower corner. */
-export const SCOUT_SIDE = 64;
+export const SCOUT_SIDE = 48;
 export const SCOUT_HEIGHT = 16;
 export const SCOUT_REPORTS = ["structures", "ores", "both"];
 /** What to bring back. "all" (the default) keeps everything it digs, like a player picking up drops. */
@@ -248,7 +248,7 @@ export const JOBS = {
   },
   collect_skipped: {
     description:
-      "Go back for blocks this worker left because no tool could harvest them, once its kit can harvest them. 'last' is the only list it keeps. The role that left the blocks is the one that collects them. What it breaks goes to the last deposit chest when there is one.",
+      "Go back for blocks a job left because no tool could harvest them. Any worker whose role uses the right tool, and whose kit can harvest the block, may take the trip. 'last' is the only list it keeps. It carries what it breaks. When it is full it empties at the nearest deposit chest, or the last one it used. With no chest it stops and says it is full.",
     params: {
       job: { type: "string", default: "last", description: "Which leftover list. 'last' is the blocks this worker most recently had to leave." },
     },
@@ -256,10 +256,10 @@ export const JOBS = {
   scout: {
     roles: ["Miner"],
     description:
-      "Miner only. Walk a box and report structures and exposed ores. It does not dig, open containers, or take loot. It only reports a block it can see that has a face in air. report is structures, ores, or both (the default).",
+      "Miner only. One Miner. Walk a box and report structures and exposed ores (both, unless report says otherwise). It does not dig, open containers, or take loot. Exposed means a face in air and a clear view from the walk, within 8 blocks (12 for a Master Miner).",
     params: {
       from: { type: "vec3", required: true, description: "One corner of the box." },
-      to: { type: "vec3", required: true, description: "The opposite corner. At most 64 by 64, and 16 blocks tall." },
+      to: { type: "vec3", required: true, description: "The opposite corner. At most 48 by 48, and 16 blocks tall." },
       report: { type: "enum", values: SCOUT_REPORTS, default: "both", description: "structures, ores, or both." },
     },
   },

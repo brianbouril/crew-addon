@@ -1870,18 +1870,16 @@ function closeTeamJob(rt) {
 
 function progress(rt) {
   const { st, job, e } = rt;
+  // The action bar carries the percent. Chat stays for start, finish, and problems.
   if (job.teamId && job.geom?.total) {
     const pct = job.type === "quarry" ? quarryPct(job, e.dimension) : Math.floor((100 * Math.min(job.geom.total, passedCount(job.teamId))) / job.geom.total);
-    const mark = progressMark(job.teamId, pct);
-    if (mark !== undefined) emit(e, "progress", { ...eventFields(job), percent: mark, step: st.i, total: job.geom.total }, `${mark}% done.`);
+    progressMark(job.teamId, pct);
     return;
   }
-  const total = job.geom.total;
+  const total = job.geom?.total;
+  if (!total) return;
   const pct = Math.floor((100 * st.i) / total);
-  if (pct >= (st.pct ?? 0) + 10) {
-    st.pct = pct - (pct % 10);
-    emit(e, "progress", { percent: st.pct, step: st.i, total }, `${st.pct}% done.`);
-  }
+  if (pct >= (st.pct ?? 0) + 10) st.pct = pct - (pct % 10);
 }
 
 /** @param {Entity} e @param {any} job @param {Container} inv @returns {"ok"|"full"|"missing"} */

@@ -1,11 +1,11 @@
 // v0.9 loose ends (specs/loose-ends.md): go back for blocks a job left, and scout a box
 // without digging. runner.js still walks and pauses the job. This file decides the targets.
 import { world } from "@minecraft/server";
-import { AIR, ORE, SIGNS, blockName, canSee, passable } from "./blocks.js";
-import { noteEvent, noteWork, oreSightReach, react, speedFactor, wearStride } from "./character.js";
-import { DRAIN_PER_BLOCK, EXHAUSTED, energy, isSupply, setEnergy } from "./life.js";
+import { AIR, ORE, SIGNS, bestKind, blockName, canSee, passable } from "./blocks.js";
+import { noteEvent, noteWork, rankIndex, react, roleName, speedFactor, wearStride } from "./character.js";
+import { DRAIN_PER_BLOCK, EXHAUSTED, energy, getHome, isSupply, setEnergy } from "./life.js";
 import { claimWork, markDone, passIndex, passedCount, progressMark, teamByWorker } from "./team.js";
-import { KIT_SLOTS, chooseTool, freeHaulSlots, kit, stash, ticksFor, toolPref, wear } from "./tools.js";
+import { KIT_SLOTS, chooseTool, freeHaulSlots, kit, roleKinds, stash, ticksFor, toolPref, wear } from "./tools.js";
 import { dist, floorV, fmt, getJSON, setJSON } from "./util.js";
 import { emit, holdTool, loadedWorkers, roleOf } from "./workers.js";
 
@@ -13,10 +13,13 @@ import { emit, holdTool, loadedWorkers, roleOf } from "./workers.js";
 /** @typedef {import("@minecraft/server").Container} Container */
 /** @typedef {import("@minecraft/server").Dimension} Dimension */
 /** @typedef {{x:number,y:number,z:number}} V3 */
-/** @typedef {{t?: string, x:number, y:number, z:number, need?: string, index?: number}} SkipBlock */
+/** @typedef {{t?: string, x:number, y:number, z:number, need?: string, index?: number, tries?: number, unreachable?: boolean, told?: boolean, roleNo?: boolean}} SkipBlock */
 
-/** How far apart the scout's walk columns sit. Eyes cover the gap. */
+/** How far apart the scout's walk columns sit. */
 export const SCOUT_LANE = 4;
+/** How far a scout reports from the lane it is walking. A Master Miner looks a little farther. Not through stone. */
+export const SCOUT_REACH = 8;
+export const SCOUT_REACH_MASTER = 12;
 const SEEN_KEY = "crew:scoutSeen";
 const DIR6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const DIR4 = [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }];
@@ -79,7 +82,12 @@ export function collectOrder(e) {
     const id = keyOf(b);
     if (seen.has(id)) continue;
     seen.add(id);
-    dedup.push({ t: b.t, x: b.x, y: b.y, z: b.z, need: b.need });
+    /** @type {SkipBlock} */
+    const row = { t: b.t, x: b.x, y: b.y, z: b.z, need: b.need };
+    if (b.tries) row.tries = b.tries;
+    if (b.unreachable) row.unreachable = true;
+    if (b.told) row.told = true;
+    dedup.push(row);
   }
   return { role: typeof saved?.role === "string" ? saved.role : undefined, job: saved?.job, blocks: dedup };
 }
@@ -87,9 +95,21 @@ export function collectOrder(e) {
 /** Menu label, or undefined when this worker should not offer the trip. @param {Entity} e */
 export function skippedSummary(e) {
   const log = collectOrder(e);
-  if (!log.blocks.length) return undefined;
-  if (log.role && log.role !== roleOf(e)) return undefined;
-  return log;
+  const open = log.blocks.filter((b) => !b.unreachable);
+  if (!open.length) return undefined;
+  const split = splitHarvest(e, open);
+  if (!split.ready.length) return undefined;
+  return { ...log, blocks: split.ready };
+}
+
+/** A Miner at Master looks 12 blocks. Everyone else looks 8. @param {Entity} e */
+export function scoutReach(e) {
+  return roleName(e) === "Miner" && rankIndex(e) >= 4 ? SCOUT_REACH_MASTER : SCOUT_REACH;
+}
+
+/** The role's tools are the kind this block wants. @param {Entity} e @param {string} blockId */
+function roleAllows(e, blockId) {
+  return roleKinds(roleOf(e)).includes(bestKind(blockId));
 }
 
 /**
@@ -110,6 +130,10 @@ export function splitHarvest(e, blocks) {
     const id = e.dimension.getBlock(b)?.typeId;
     if (!id || AIR.has(id)) {
       gone.push(b);
+      continue;
+    }
+    if (!roleAllows(e, id)) {
+      later.push({ ...b, t: id, roleNo: true, need: `${roleOf(e)} can't harvest ${blockName(id)}` });
       continue;
     }
     const choice = chooseTool(k, id, prefer);
@@ -181,7 +205,7 @@ export function wouldReport(dim, stand, at, e, report) {
   const kind = classify(id, report);
   if (!kind) return undefined;
   if (!exposed(dim, at)) return undefined;
-  if (dist(stand, at) > oreSightReach(e)) return undefined;
+  if (dist(stand, at) > scoutReach(e)) return undefined;
   if (!canSee(dim, stand, at)) return undefined;
   return kind;
 }
@@ -239,35 +263,41 @@ function stepCollect(rt, ctx) {
     }
     try { e.setProperty("crew:anim", rt.walk?.path ? 1 : 0); } catch { /* cosmetic */ }
     if (ctx.walkTo(rt, job.deposit, 2.6, true) !== "arrived") return;
-    unload(e, job, inv);
-    if (st.final) finishCollect(rt, ctx);
-    else st.phase = "work";
+    const dumped = unload(e, job, inv);
+    if (dumped !== "ok" && freeHaulSlots(inv) === 0) {
+      st.finished = true;
+      ctx.stopJob(e, undefined, true);
+      return;
+    }
+    st.phase = "work";
     return;
   }
-  if (freeHaulSlots(inv) <= 1 && job.deposit) {
+  if (freeHaulSlots(inv) === 0) {
+    const chest = nearestDeposit(e);
+    if (!chest) {
+      emit(e, "inventory_full", {}, "I'm carrying all I can, and I have no chest to empty into. Clear a deposit chest or take what I carry.");
+      st.finished = true;
+      ctx.stopJob(e, undefined, true);
+      return;
+    }
+    job.deposit = chest;
     st.phase = "to_deposit";
     return;
   }
   const target = nextBlock(rt);
   if (!target) {
-    const carried = carriedCount(inv);
-    if (carried && job.deposit) {
-      st.final = true;
-      st.phase = "to_deposit";
-      return;
-    }
     finishCollect(rt, ctx);
     return;
   }
   const stand = workStand(e.dimension, target, floorV(e.location));
   if (!stand) {
-    miss(rt, target, `no place to stand beside ${blockName(target.t || "that block")} at ${fmt(target)}`);
+    giveUpReach(rt, target);
     return;
   }
   try { e.setProperty("crew:anim", rt.walk?.path ? 1 : 0); } catch { /* cosmetic */ }
   const arrived = ctx.walkTo(rt, stand, 1.2, false, false, true);
   if (arrived === "failed") {
-    miss(rt, target, `no path to ${blockName(target.t || "that block")} at ${fmt(target)}`);
+    giveUpReach(rt, target);
     return;
   }
   if (arrived !== "arrived") return;
@@ -278,7 +308,7 @@ function stepCollect(rt, ctx) {
   }
   const choice = chooseTool(kit(inv), id, toolPref(e));
   if (choice.use !== "tool" && choice.use !== "hand") {
-    miss(rt, target, `${blockName(id)} at ${fmt(target)} still needs ${choice.need || "a better tool"}`);
+    leaveForTool(rt, target, `${blockName(id)} at ${fmt(target)} still needs ${choice.need || "a better tool"}`);
     return;
   }
   const tool = choice.use === "tool" ? choice.tool : undefined;
@@ -304,7 +334,7 @@ function breakAt(rt, inv, at) {
   const id = block.typeId;
   const choice = chooseTool(kit(inv), id, toolPref(rt.e));
   if (choice.use !== "tool" && choice.use !== "hand") {
-    miss(rt, at, `${blockName(id)} at ${fmt(at)} still needs ${choice.need || "a better tool"}`);
+    leaveForTool(rt, at, `${blockName(id)} at ${fmt(at)} still needs ${choice.need || "a better tool"}`);
     return;
   }
   const tool = choice.use === "tool" ? choice.tool : undefined;
@@ -370,7 +400,7 @@ function stepScout(rt, ctx) {
 function scan(rt, stand) {
   const dim = rt.e.dimension;
   const box = rt.job.box;
-  const reach = oreSightReach(rt.e);
+  const reach = scoutReach(rt.e);
   const report = rt.job.report ?? "both";
   const x0 = Math.max(box.min.x, stand.x - reach);
   const x1 = Math.min(box.max.x, stand.x + reach);
@@ -447,22 +477,79 @@ function nextLane(rt) {
 }
 
 /** @param {any} rt @param {SkipBlock} b @param {string} why */
-function miss(rt, b, why) {
+/** @param {any} rt @param {SkipBlock} b */
+function skipThisTrip(rt, b) {
   rt.st.missed ??= [];
   const id = keyOf(b);
-  if (!rt.st.missed.includes(id)) {
-    rt.st.missed.push(id);
-    if (!rt.st.saidMiss) {
-      rt.st.saidMiss = true;
-      emit(rt.e, "skipped", { at: fmt(b) }, `left ${why}.`);
-    }
-  }
+  if (!rt.st.missed.includes(id)) rt.st.missed.push(id);
   if (rt.job.teamId) {
     markDone(rt.job.teamId, id);
     if (Number.isFinite(b.index)) passIndex(rt.job.teamId, b.index);
   }
   rt.st.i = (rt.st.i ?? 0) + 1;
   rt.walk = undefined;
+}
+
+/** Still the wrong tool. Leave it on the log. Not an unreachable mark. @param {any} rt @param {SkipBlock} b @param {string} why */
+function leaveForTool(rt, b, why) {
+  if (!rt.st.saidMiss) {
+    rt.st.saidMiss = true;
+    emit(rt.e, "skipped", { at: fmt(b) }, `left ${why}.`);
+  }
+  skipThisTrip(rt, b);
+}
+
+/**
+ * No stand or no path. The first failure is retried on the next trip.
+ * The second marks the block unreachable and tells the owner once.
+ * @param {any} rt @param {SkipBlock} b
+ */
+function giveUpReach(rt, b) {
+  const id = keyOf(b);
+  if ((rt.st.missed ?? []).includes(id)) return;
+  const marked = markUnreachable(rt, b);
+  const name = blockName(b.t || "that block");
+  if (marked.unreachable) {
+    if (marked.toldNow) emit(rt.e, "unreachable", { at: fmt(b), block: b.t }, `I can't reach ${name} at ${fmt(b)}. It's marked unreachable.`);
+  } else if (!rt.st.saidRetry) {
+    rt.st.saidRetry = true;
+    emit(rt.e, "retry", { at: fmt(b), block: b.t }, `I can't reach ${name} at ${fmt(b)}. I'll try once more next time.`);
+  }
+  skipThisTrip(rt, b);
+}
+
+/** @param {any} rt @param {V3} at @returns {{unreachable: boolean, toldNow: boolean}} */
+function markUnreachable(rt, at) {
+  const ids = new Set([rt.e.id]);
+  const team = teamByWorker(rt.e.id);
+  for (const m of team?.members ?? []) ids.add(m.id);
+  let unreachable = false;
+  let toldNow = false;
+  let found = false;
+  for (const w of loadedWorkers()) {
+    if (!ids.has(w.id)) continue;
+    const saved = getJSON(w, "crew:skipped", undefined);
+    const blocks = /** @type {SkipBlock[] | undefined} */ (saved?.blocks);
+    const row = blocks?.find((b) => b.x === at.x && b.y === at.y && b.z === at.z);
+    if (!row) continue;
+    found = true;
+    row.tries = (row.tries ?? 0) + 1;
+    if (row.tries >= 2) {
+      row.unreachable = true;
+      unreachable = true;
+      if (!row.told) {
+        row.told = true;
+        toldNow = true;
+      }
+    }
+    writeSkipped(w, blocks, saved.role, saved.job);
+  }
+  if (!found) {
+    const tries = (at.tries ?? 0) + 1;
+    unreachable = tries >= 2;
+    toldNow = unreachable;
+  }
+  return { unreachable, toldNow };
 }
 
 /** The block is gone (broken, or already air). Drop it from the log. @param {any} rt @param {V3} at */
@@ -506,14 +593,10 @@ function noteProgress(rt, kind) {
   const done = rt.job.teamId ? passedCount(rt.job.teamId) : (rt.st.i ?? 0);
   const pct = Math.floor((100 * Math.min(total, done)) / Math.max(1, total));
   if (rt.job.teamId) {
-    const mark = progressMark(rt.job.teamId, pct);
-    if (mark !== undefined) emit(rt.e, "progress", { mode: rt.job.type, percent: mark }, `${mark}% done.`);
+    progressMark(rt.job.teamId, pct);
     return;
   }
-  if (pct >= (rt.st.pct ?? 0) + 10) {
-    rt.st.pct = pct - (pct % 10);
-    emit(rt.e, "progress", { mode: rt.job.type, percent: rt.st.pct }, `${rt.st.pct}% done.`);
-  }
+  if (pct >= (rt.st.pct ?? 0) + 10) rt.st.pct = pct - (pct % 10);
 }
 
 /**
@@ -581,14 +664,46 @@ function clearReports(scope) {
   setJSON(world, SEEN_KEY, Object.keys(all).length ? all : undefined);
 }
 
-/** @param {Entity} e @param {any} job @param {Container} inv */
+/**
+ * Home chest and the last deposit, whichever is closer and still a container.
+ * @param {Entity} e
+ * @returns {{x:number,y:number,z:number,dim:string,label:string} | undefined}
+ */
+function nearestDeposit(e) {
+  /** @type {{x:number,y:number,z:number,dim:string,label:string}[]} */
+  const list = [];
+  const last = getJSON(e, "crew:lastDeposit", undefined);
+  if (last && last.dim === e.dimension.id) list.push({ x: last.x, y: last.y, z: last.z, dim: last.dim, label: last.label || `the chest at ${fmt(last)}` });
+  const home = getHome(e);
+  if (home?.chest && home.dim === e.dimension.id) {
+    const c = home.chest;
+    if (!list.some((d) => d.x === c.x && d.y === c.y && d.z === c.z)) list.push({ x: c.x, y: c.y, z: c.z, dim: home.dim, label: `my home chest at ${fmt(c)}` });
+  }
+  const here = e.location;
+  /** @type {{x:number,y:number,z:number,dim:string,label:string} | undefined} */
+  let best;
+  let bestD = Infinity;
+  for (const d of list) {
+    let dim;
+    try { dim = world.getDimension(d.dim); } catch { continue; }
+    if (!dim.getBlock(d)?.getComponent("minecraft:inventory")) continue;
+    const n = dist(d, here);
+    if (n < bestD) {
+      bestD = n;
+      best = d;
+    }
+  }
+  return best;
+}
+
+/** @param {Entity} e @param {any} job @param {Container} inv @returns {"ok"|"full"|"missing"} */
 function unload(e, job, inv) {
   let dim;
-  try { dim = world.getDimension(job.deposit.dim); } catch { return; }
+  try { dim = world.getDimension(job.deposit.dim); } catch { return "missing"; }
   const chest = dim.getBlock(job.deposit)?.getComponent("minecraft:inventory")?.container;
   if (!chest) {
-    emit(e, "deposit_missing", { deposit: job.deposit.label }, `can't find a chest at ${job.deposit.label}, so I kept the leftovers.`);
-    return;
+    emit(e, "deposit_missing", { deposit: job.deposit.label }, `can't find a chest at ${job.deposit.label}, so I kept what I'm carrying.`);
+    return "missing";
   }
   let moved = 0;
   for (let i = 0; i < inv.size; i++) {
@@ -599,17 +714,15 @@ function unload(e, job, inv) {
     moved += item.amount - (left?.amount ?? 0);
     if (left) {
       emit(e, "deposit_full", { deposit: job.deposit.label }, `${job.deposit.label} is full, so I kept the rest.`);
-      return;
+      if (moved > 0) setJSON(e, "crew:lastDeposit", job.deposit);
+      return "full";
     }
   }
-  if (moved > 0) emit(e, "deposited", { items: moved, deposit: job.deposit.label }, `dropped off ${moved} items at ${job.deposit.label}.`);
-}
-
-/** @param {Container} inv */
-function carriedCount(inv) {
-  let n = 0;
-  for (let i = KIT_SLOTS; i < inv.size; i++) if (inv.getItem(i) && !isSupply(inv.getItem(i)?.typeId ?? "")) n++;
-  return n;
+  if (moved > 0) {
+    setJSON(e, "crew:lastDeposit", job.deposit);
+    emit(e, "deposited", { items: moved, deposit: job.deposit.label }, `dropped off ${moved} items at ${job.deposit.label}.`);
+  }
+  return "ok";
 }
 
 /** @param {string} id */

@@ -359,20 +359,22 @@ function dispatchOne(by, order) {
       if (which !== "last" && String(log.job ?? "") !== String(p.job)) {
         return { ok: false, message: log.job ? `${m.name} only has leftovers from job ${log.job}.` : `${m.name} has no leftovers to collect.` };
       }
-      if (!log.blocks.length) return { ok: false, message: `${m.name} has no blocks waiting. A block is logged when a job leaves it because no tool could harvest it.` };
-      if (log.role && log.role !== roleOf(e)) return { ok: false, message: `${m.name} is a ${roleOf(e)}. Those blocks were left by a ${log.role}.` };
-      const split = splitHarvest(e, log.blocks);
-      const remain = [...split.later, ...split.ready];
+      const unreachable = log.blocks.filter((b) => b.unreachable);
+      const open = log.blocks.filter((b) => !b.unreachable);
+      if (!open.length && !unreachable.length) return { ok: false, message: `${m.name} has no blocks waiting. A block is logged when a job leaves it because no tool could harvest it.` };
+      if (!open.length) return { ok: false, message: `${m.name} has no blocks left to try. The ones it could not reach are marked unreachable.` };
+      const split = splitHarvest(e, open);
+      const remain = [...split.later, ...split.ready, ...unreachable];
       if (split.gone.length) writeSkipped(e, remain, log.role, log.job);
       if (!split.ready.length) {
+        if (split.later.length && split.later.every((b) => b.roleNo)) return { ok: false, message: `${m.name} is a ${roleOf(e)} and can't harvest those blocks.` };
         const need = split.later[0]?.need || "a better tool";
         return { ok: false, message: `${m.name} still can't harvest those blocks. They need ${need}.` };
       }
-      const dep = getJSON(e, "crew:lastDeposit", undefined);
       const blocks = split.ready.map((b, i) => ({ ...b, index: i }));
-      startJob(e, { type: "collect_skipped", id: newId(), by: byRef, blocks, role: log.role || roleOf(e), deposit: dep, keep: "all", sourceJob: log.job });
-      const left = split.later.length ? ` ${split.later.length} still need a better tool and stay on the list.` : "";
-      return { ok: true, message: `${m.name} is going back for ${blocks.length} block${blocks.length === 1 ? "" : "s"}.${left}` };
+      startJob(e, { type: "collect_skipped", id: newId(), by: byRef, blocks, keep: "all", sourceJob: log.job });
+      const left = split.later.length ? ` ${split.later.length} still need a better tool, or another role, and stay on the list.` : "";
+      return { ok: true, message: `${m.name} is going back for ${blocks.length} block${blocks.length === 1 ? "" : "s"}. It will carry them.${left}` };
     }
     case "scout": {
       const lanes = lanesFor(p.box);
@@ -397,7 +399,7 @@ function dispatchOne(by, order) {
       }
       if (!live || !isShareable(live.type)) return { ok: false, message: `${lm.name} isn't on a job a helper can join.` };
       if (!roleTakes(live.type, roleOf(e))) return { ok: false, message: roleRefusal(m.name, roleOf(e), live.type) };
-      if (live.type === "collect_skipped" && live.role && roleOf(e) !== live.role) return { ok: false, message: `${m.name} is a ${roleOf(e)}. Those leftovers were left by a ${live.role}.` };
+      if (live.type === "collect_skipped" && !splitHarvest(e, live.blocks ?? []).ready.length) return { ok: false, message: `${m.name} can't harvest those leftovers.` };
       const busy = getJSON(e, "crew:job", undefined);
       if (busy && busy.type !== "rest" && busy.teamId !== live.teamId) return { ok: false, message: `${m.name} is busy. Stop that job before they join ${lm.name}.` };
       const existing = live.teamId ? teamByWorker(lead.id) : undefined;

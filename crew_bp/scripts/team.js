@@ -29,7 +29,7 @@ const AREAS = "crew:teamAreas";
 /** Jobs a second worker of the same role may join. */
 export const SHAREABLE = new Set([
   "quarry", "flatten", "fill", "clear_site", "trench", "moat", "terrace", "path",
-  "forest", "field", "prospect", "collect_skipped", "scout",
+  "forest", "field", "prospect", "collect_skipped",
 ]);
 
 /** @param {string | undefined} type */

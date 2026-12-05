@@ -406,9 +406,9 @@ Spec: `specs/hauler.md` (ready Nov 18).
    of wherever it stands.
 
 ### v0.9 Loose ends
-Spec: `specs/loose-ends.md` (building). Defaults are listed there as open questions.
-- [x] `collect_skipped`: go back with a better tool for blocks it had to leave (the role that left it). Shares the team cap of 2, uses the direct walk to a work stand, and pauses for the day like a quarry.
-- [x] `scout`: a Miner walks a staked box without digging and reports structures and exposed ores. A Master looks farther along open air. Buried ore stays unreported.
+Spec: `specs/loose-ends.md` (building). The ten open questions were decided on 2026-12-05.
+- [x] `collect_skipped`: any worker whose role and tool can harvest a logged block goes back for it. It carries the drops, empties at the nearest deposit chest when full, and a second worker can help. An unreachable block is tried once more, then marked unreachable.
+- [x] `scout`: one Miner walks a staked box (at most 48 by 48 and 16 tall) without digging and reports structures and exposed ores. Exposed is a face in air and a clear view from the lane, within 8 blocks (12 for a Master). Buried ore stays unreported.
 - **Move like a villager** (Brian, Nov 14; built on `feat/move-like-a-villager`, mock-tested; playtest the feet, the head lead, and the roads). From comparing with Mojang's vanilla villager files in
   bedrock-samples: `villager_v2.json`, `villager.animation.json`. The Script API can't hand a mob
   a destination, so travel stays scripted (A* + glide); these make it look and feel vanilla.
@@ -429,7 +429,7 @@ Spec: `specs/loose-ends.md` (building). Defaults are listed there as open questi
      and planks 1, anything else 3), avoid jumps (cost 20) and big drops, and keep off beds and job
      blocks (50). Give `path.js` block costs the same way, so workers use the roads players build
      and stay off crops, beds and workstations.
-- [x] **Action-bar progress** (v0.9, unreleased): about once a second, the owner and the player who gave the order see the worker's short status on the action bar. The chat notes at each 10% stay.
+- [x] **Action-bar progress** (v0.9, unreleased): about once a second, the owner and the player who gave the order see the worker's short status on the action bar. Chat is for the start, the finish, and problems, not a line at every 10%.
 
 ### Later
 - **Danger:** mobs can knock a worker out; it wakes in its bed and loses what it carried.
