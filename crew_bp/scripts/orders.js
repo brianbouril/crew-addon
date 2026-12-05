@@ -77,6 +77,7 @@ function dispatchOne(by, order) {
       if (hauler) {
         e.setDynamicProperty("crew:haulOff", true);
         e.setDynamicProperty("crew:followResume", undefined);
+        e.setDynamicProperty("crew:followUrgent", undefined);
         setJSON(e, "crew:followHold", undefined);
       }
       if (roleOf(e) === "Smith") e.setDynamicProperty("crew:smithOff", true);
@@ -364,6 +365,9 @@ function dispatchOne(by, order) {
       const live = getJSON(e, "crew:job", undefined);
       if (live?.type === "follow" && String(live.target?.name ?? "").toLowerCase() === who.toLowerCase()) return endFollow(e, m);
       const pl = onlinePlayer({ name: who });
+      if (!pl) return { ok: false, message: `${who} isn't here, so ${m.name} can't follow them.` };
+      const targetBy = { id: pl.id, name: pl.name, isOp: (pl.commandPermissionLevel ?? 0) >= 1 };
+      if (!canCommand(targetBy, m)) return { ok: false, message: `${m.name} only follows players who can give it orders.` };
       e.setDynamicProperty("crew:followResume", undefined);
       setJSON(e, "crew:followHold", undefined);
       e.setDynamicProperty("crew:hold", undefined);
@@ -432,10 +436,7 @@ export function pauseTeamJob(by, e) {
     names.push(mem.name);
     if (!ent) continue;
     const job = getJSON(ent, "crew:job", undefined);
-    if (job?.teamId === t.id) {
-      if (job.type === "follow") ent.setDynamicProperty("crew:followKeep", true);
-      stopJob(ent, `paused by ${by.name}.`);
-    }
+    if (job?.teamId === t.id) stopJob(ent, `paused by ${by.name}.`);
   }
   return { ok: true, message: `Paused the ${jobLabel(t.type)} for ${names.join(" and ")}.` };
 }
@@ -500,6 +501,7 @@ export function orderSettlement(by, s, what, role = "all") {
  */
 function endFollow(e, m) {
   e.setDynamicProperty("crew:followResume", undefined);
+  e.setDynamicProperty("crew:followUrgent", undefined);
   setJSON(e, "crew:followHold", undefined);
   const live = getJSON(e, "crew:job", undefined);
   if (live?.type === "follow") {

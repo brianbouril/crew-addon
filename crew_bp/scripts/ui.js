@@ -10,7 +10,7 @@ import { depthLabel, getPlan, giveStake, hasStake, planOrder, planText, updatePl
 import { countItem, isResting, isWorking, pausedJob, statusText, stopJob, wakeUp } from "./runner.js";
 import { canUsePlace, getPlaces } from "./store.js";
 import { KIT_SLOTS, TOOL_ROLES, addToKit, kit, setToolPref, stash, toolInfo, toolPref } from "./tools.js";
-import { CHEST, acceptCargo, depotText, isCarried, keyOf, pickupSpots, removePickup, takeChests } from "./hauler.js";
+import { CHEST, acceptCargo, depotText, forgetHanded, isCarried, keyOf, pickupSpots, removePickup, takeChests } from "./hauler.js";
 import { TORCH } from "./blocks.js";
 import { TORCH_EVERY } from "./plans.js";
 import { fmt, getJSON, setJSON, tell } from "./util.js";
@@ -238,6 +238,7 @@ function takeCarried(p, e) {
   const pinv = /** @type {import("@minecraft/server").Container} */ (p.getComponent("minecraft:inventory")?.container);
   let n = 0, dropped = 0;
   for (const { slot, item } of carried(e)) {
+    forgetHanded(e, item.typeId, item.amount);
     inv.setItem(slot, undefined);
     n += item.amount;
     const left = pinv.addItem(item);

@@ -448,7 +448,7 @@ Spec: `specs/hauler.md` (ready Nov 18).
   (deterministic). For Miners, a future hunter or scout, and players who leave the settlement for
   a while. Size it after the week 3 load test.
 - **Hauler follows you (Brian, Nov 16; spec `specs/hauler-follow.md`, branch `feat/hauler-follow`, pending playtest):** a Hauler can be told to follow a player like a tamed wolf,
-  carrying what they hand it. The branch implements proposed defaults (distance, catch-up on foot, cargo kept at the end, rounds wait, sleep at dusk and follow again in the morning, one helper). Those choices are still open questions for Brian.
+  carrying what they hand it. Decided 2026-12-05: 3 blocks back, villager path within 12, straight catch-up past that, wait if it falls more than 48 behind or cannot get closer for about 30 seconds, cargo kept until Take or Drop off, urgent needs said once without leaving the follow, solo, and a handed stack counts only when handed over.
 - **Smith and the depot as central store (Brian, Nov 16):** the Hauler's depot holds the
   settlement's raw materials; a Smith takes what it needs from the depot to make tools and weapons,
   and keeps what it makes in its own storage chest (both count in the settlement's storage totals).

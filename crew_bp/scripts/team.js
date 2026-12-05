@@ -29,7 +29,7 @@ const AREAS = "crew:teamAreas";
 /** Jobs a second worker of the same role may join. */
 export const SHAREABLE = new Set([
   "quarry", "flatten", "fill", "clear_site", "trench", "moat", "terrace", "path",
-  "forest", "field", "prospect", "follow",
+  "forest", "field", "prospect",
 ]);
 
 /** @param {string | undefined} type */
@@ -1057,7 +1057,7 @@ export function keepTeamLoaded(rt) {
 /** @param {string} type */
 export function jobLabel(type) {
   return ({
-    quarry: "quarry", prospect: "mine", forest: "forest", field: "field", follow: "follow",
+    quarry: "quarry", prospect: "mine", forest: "forest", field: "field",
     flatten: "flatten", fill: "fill", clear_site: "build site", trench: "trench",
     moat: "moat", terrace: "terrace", path: "path",
   })[type] ?? type;

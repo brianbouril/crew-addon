@@ -226,7 +226,7 @@ export const JOBS = {
   },
   follow: {
     roles: ["Hauler"],
-    description: "Hauler only. Follow a player like a tamed wolf and carry what they hand it. Stays a few blocks behind, walks to catch up, and never teleports. Rounds and supply trips wait until it stops following. At dusk it sleeps and follows again in the morning.",
+    description: "Hauler only. Follow a player who can already give it orders, like a tamed wolf, and carry what they hand it. Stays 3 blocks back. Within 12 blocks it uses the path; past that it aims straight. Past 48 blocks, or if it cannot get closer for about 30 seconds, it waits until they are within 12 again. It never teleports. An urgent supply need is said once in chat and does not end the follow. Rounds wait until it stops following. At dusk it sleeps and follows again in the morning, unless the follow was ordered at night.",
     params: {
       player: { type: "string", description: "Who to follow. Defaults to the player who gave the order. Required from the console." },
       end: { type: "bool", description: "Stop following. What it was handed stays in its cargo." },
@@ -259,7 +259,7 @@ export const JOBS = {
     },
   },
   join: {
-    description: "Join the shareable job of another worker of the same role (a quarry, earthworks, a forest, a field, a prospect, or a Hauler following a player). The team cap is 2. The named worker is the helper.",
+    description: "Join the shareable job of another worker of the same role (a quarry, earthworks, a forest, a field, or a prospect). The team cap is 2. The named worker is the helper. Following a player is not a shared job.",
     params: {
       lead: { type: "string", description: "Name of the worker already on the job. Defaults to the worker the Survey Stake is linked to." },
     },

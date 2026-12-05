@@ -202,12 +202,9 @@ export function stopJob(e, why, done = false) {
   else if (!done && !leaving && isPlot(job) && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
   if ((job?.type === "round" || job?.type === "supply") && !done && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
   if (job?.type === "smith" && !done && stNow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
-  // A shared follow is paused only when Pause this job set the flag. Night uses crew:followResume
-  // instead, so a round saved underneath is not replaced.
-  const keepFollow = !done && !leaving && job?.type === "follow" && stNow && e.getDynamicProperty("crew:followKeep") === true;
-  if (keepFollow) setJSON(e, "crew:paused", { job: { ...job, tickingArea: false }, st: stNow });
-  if (e.getDynamicProperty("crew:followKeep") !== undefined) e.setDynamicProperty("crew:followKeep", undefined);
-  const keepOn = keepDig || ((job?.type === "round" || job?.type === "supply") && !done) || (job?.type === "smith" && !done) || keepFollow;
+  // Follow is not written here. Night keeps it on crew:followHold, so a round already in
+  // crew:paused (the one follow interrupted) is not replaced.
+  const keepOn = keepDig || ((job?.type === "round" || job?.type === "supply") && !done) || (job?.type === "smith" && !done);
   if (job && why) emit(e, "stopped", { reason: why }, keepOn ? `${why} Pick Continue in my menu to pick the ${digName(job)} up where I left off.` : why);
   if (job?.type === "rest") {
     // an order while it's lying in bed: get up beside the bed first

@@ -6,12 +6,12 @@ import {
   ow, logs, check, fails, finish, run, runUntil, mkPlayer, asBy, placeBell, chest, fill, events, jobOf, stateOf,
 } from "./hauler_common.mjs";
 import "./scripts/main.js";
-import { foundSettlement, settlementOf, noteChestUse } from "./scripts/settlement.js";
+import { addMember, foundSettlement, noteChestUse, saveDepotUnits, settlementOf } from "./scripts/settlement.js";
 import { spawnWorker, meta } from "./scripts/workers.js";
 import { dispatch } from "./scripts/orders.js";
 import { setEnergy } from "./scripts/life.js";
 import { getJSON, setJSON } from "./scripts/util.js";
-import { markDepot, isCarried, haulStatus } from "./scripts/hauler.js";
+import { FOLLOW_STALL, depotLayout, haulStatus, isCarried, markDepot } from "./scripts/hauler.js";
 import { giveHeldCargo, giveHeldChests } from "./scripts/ui.js";
 import { planDay, scoreOf, setRank } from "./scripts/character.js";
 
@@ -98,6 +98,13 @@ run(5);
 
 // ================= a named player, then toggle off =================
 {
+  const adaJoin = addMember(by, settlementOf(owner), { id: ada.id, name: ada.name });
+  check("Order: a settlement member can be followed", adaJoin.ok, adaJoin.message);
+  const sam = mkPlayer("p3", "Sam", false, { x: 10, y: 65, z: 10 });
+  setPlayers([brian, ada, sam]);
+  const noSam = dispatch(by, { worker: hName, job: "follow", params: { player: "Sam" } });
+  check("Order: a player who cannot give orders is refused", !noSam.ok && /give it orders/.test(noSam.message), noSam.message);
+  check("Order: the refusal leaves the current follow", jobOf(H)?.type === "follow" && jobOf(H)?.target?.name === "Brian", jobOf(H));
   const go = dispatch(by, { worker: hName, job: "follow", params: { player: "Ada" } });
   check("Order: a named player is who it follows", go.ok && jobOf(H)?.target?.name === "Ada", go.message);
   check("Order: it walks to Ada, not back to Brian", runUntil(() => gap(H, ada) < gap(H, brian) && gap(H, ada) <= 4, 6000), { ada: gap(H, ada), brian: gap(H, brian) });
@@ -106,6 +113,51 @@ run(5);
   const again = dispatch(by, { worker: hName, job: "follow", params: {} });
   check("Order: Follow me starts it again", again.ok && jobOf(H)?.type === "follow" && jobOf(H)?.target?.name === "Brian", again.message);
   check("Order: it comes back to Brian", runUntil(() => gap(H, brian) <= 3.5, 8000), { gap: gap(H, brian) });
+}
+
+// ================= give up when too far, or stuck =================
+{
+  const lostYou = () => brian.msgs.filter((m) => m.includes("lost you")).length;
+  const spot = { ...H.location };
+  brian.location = { x: spot.x, y: 65, z: spot.z + 60 };
+  run(15);
+  check("Lost: past 48 blocks it stops and says it lost you", gap(H, brian) > 48 && jobOf(H)?.type === "follow" && lostYou() === 1, { gap: gap(H, brian), said: lostYou(), job: jobOf(H)?.type });
+  const said = lostYou();
+  run(30);
+  check("Lost: it says so once and stays in follow", lostYou() === said && jobOf(H)?.type === "follow");
+  brian.location = { x: H.location.x + 6, y: 65, z: H.location.z };
+  check("Lost: within 12 blocks it follows again", runUntil(() => gap(H, brian) <= 3.5, 4000), { gap: gap(H, brian) });
+  const c = { x: Math.floor(H.location.x), z: Math.floor(H.location.z) };
+  /** @type {{x:number,y:number,z:number}[]} */
+  const walls = [];
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    for (const y of [65, 66]) {
+      const p = { x: c.x + dx, y, z: c.z + dz };
+      ow.setBlockType(p, "minecraft:stone");
+      walls.push(p);
+    }
+  }
+  brian.location = { x: H.location.x, y: 65, z: H.location.z + 20 };
+  const beforeStall = lostYou();
+  run(FOLLOW_STALL - 80);
+  check("Lost: 30 seconds have not passed, so it has not given up yet", lostYou() === beforeStall && jobOf(H)?.type === "follow", { said: lostYou(), gap: gap(H, brian) });
+  run(160);
+  check("Lost: stuck for about 30 seconds, it says it lost you and waits", lostYou() === beforeStall + 1 && jobOf(H)?.type === "follow" && gap(H, brian) > 12, { said: lostYou(), gap: gap(H, brian) });
+  for (const p of walls) ow.setBlockType(p, "minecraft:air");
+  brian.location = { x: H.location.x, y: 65, z: H.location.z + 6 };
+  check("Lost: after the wait, coming within 12 starts it walking again", runUntil(() => gap(H, brian) <= 3.5, 4000), { gap: gap(H, brian) });
+}
+
+// ================= an urgent need is said once, and it keeps following =================
+{
+  const pike = spawnWorker(ow, { x: 330.5, y: 65, z: 200.5 }, owner, "Pike", [new ItemStack("minecraft:wooden_pickaxe")]).e;
+  const urgent = () => brian.msgs.filter((m) => m.includes("Pike") && m.includes("torches") && m.includes("staying with you")).length;
+  run(25);
+  check("Urgent: it tells you once who needs what", urgent() === 1, brian.msgs.slice(-3));
+  check("Urgent: it does not leave the follow", jobOf(H)?.type === "follow", jobOf(H));
+  run(40);
+  check("Urgent: it does not say the same need again", urgent() === 1);
+  pike.inv.setItem(6, new ItemStack("minecraft:torch", 64));
 }
 
 // ================= one handed stack, then night =================
@@ -158,17 +210,12 @@ run(5);
   setTimeOfDay(1000);
 }
 
-// ================= team =================
+// ================= follow is solo =================
 {
   const joined = dispatch(by, { worker: "Packer", job: "join", params: { lead: hName } });
-  check("Team: a second Hauler joins", joined.ok && /follow/.test(joined.message) && jobOf(packer)?.type === "follow" && jobOf(packer)?.target?.name === "Brian", joined.message);
-  check("Team: both follow the same player", jobOf(H)?.teamId && jobOf(H)?.teamId === jobOf(packer)?.teamId, { lead: jobOf(H)?.teamId, help: jobOf(packer)?.teamId });
-  const third = dispatch(by, { worker: "Toter", job: "join", params: { lead: hName } });
-  check("Team: a third Hauler is refused", !third.ok && /two workers/.test(third.message), third.message);
-  const digJoin = dispatch(by, { worker: "Delve", job: "join", params: { lead: hName } });
-  check("Team: a Digger cannot join a follow", !digJoin.ok && /Hauler/.test(digJoin.message), digJoin.message);
-  dispatch(by, { worker: "Packer", job: "leave", params: {} });
-  check("Team: the helper can leave and the lead keeps following", !jobOf(packer) && jobOf(H)?.type === "follow", { packer: jobOf(packer)?.type, porter: jobOf(H)?.type });
+  check("Team: a second Hauler cannot join a follow", !joined.ok && /isn't on a job a helper can join/.test(joined.message), joined.message);
+  check("Team: the lead keeps following alone", jobOf(H)?.type === "follow" && !jobOf(H)?.teamId && jobOf(packer)?.type !== "follow", { lead: jobOf(H), packer: jobOf(packer)?.type });
+  void toter;
 }
 
 // ================= rounds wait =================
@@ -192,9 +239,36 @@ run(5);
   const roundId = jobOf(H)?.id;
   const back = dispatch(by, { worker: hName, job: "follow", params: {} });
   check("Rounds: follow pauses the round that was going", back.ok && jobOf(H)?.type === "follow" && getJSON(H, "crew:paused", {}).job?.type === "round" && getJSON(H, "crew:paused", {}).job?.id === roundId, getJSON(H, "crew:paused", {}));
+  setTimeOfDay(13000);
+  check("Rounds: night does not replace the saved round", runUntil(() => jobOf(H)?.type === "rest", 4000) && getJSON(H, "crew:paused", {}).job?.id === roundId, getJSON(H, "crew:paused", {}));
+  setTimeOfDay(1000);
+  check("Rounds: morning follow still has that round saved", runUntil(() => jobOf(H)?.type === "follow", 4000) && getJSON(H, "crew:paused", {}).job?.id === roundId, { job: jobOf(H)?.type, paused: getJSON(H, "crew:paused", {}) });
   dispatch(by, { worker: hName, job: "follow", params: { end: true } });
   H.setDynamicProperty("crew:hold", undefined);
   check("Rounds: stopping the follow picks that round back up", runUntil(() => jobOf(H)?.type === "round" && jobOf(H)?.id === roundId, 4000), jobOf(H));
+}
+
+// ================= a handed stack is not scored again at the depot =================
+{
+  dispatch(by, { worker: hName, job: "stop", params: {} });
+  setJSON(H, "crew:paused", undefined);
+  setJSON(H, "crew:pickups", []);
+  H.setDynamicProperty("crew:haulOff", undefined);
+  H.setDynamicProperty("crew:hold", undefined);
+  for (let i = 5; i < H.inv.size; i++) H.inv.setItem(i, undefined);
+  brian.inv.setItem(0, new ItemStack("minecraft:bread", 4));
+  const beforeHand = scoreOf(H);
+  check("Rank: handing bread counts once", giveHeldCargo(brian, H) === true && scoreOf(H) === beforeHand + 1, { before: beforeHand, now: scoreOf(H) });
+  const scored = scoreOf(H);
+  const cell = depotLayout(settlementOf(owner).depot).chestCells[0];
+  chest({ x: cell.x, y: cell.y, z: cell.z });
+  saveDepotUnits(settlementOf(owner).id, [{ cells: [{ x: cell.x, y: cell.y, z: cell.z }], kind: "minecraft:bread", group: "food" }]);
+  check("Rank: the depot stores that bread", runUntil(() => {
+    let n = 0;
+    for (let i = 5; i < 23; i++) if (H.inv.getItem(i)?.typeId === "minecraft:bread") n += H.inv.getItem(i).amount;
+    return n === 0 && jobOf(H)?.type !== "round" && jobOf(H)?.type !== "tidy";
+  }, 8000), { job: jobOf(H), bread: H.inv.items.slice(5, 23).filter(Boolean).map((i) => i.typeId) });
+  check("Rank: storing the handed bread does not count it again", scoreOf(H) === scored, { scored, now: scoreOf(H) });
 }
 
 // ================= cargo cap, chest, tool =================
